@@ -1,0 +1,258 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ATTENTION_EVENT } from "../../shared/attention";
+import type { FloatingFailure } from "../../shared/contracts";
+import type { AttentionApi, AttentionObserver } from "../../shared/observer";
+import { createAlertsRuntime, type AlertsRuntime, type AlertsRuntimeDeps } from "../../shared/runtime";
+import { AlertSettingsSchema } from "../../shared/settings";
+
+const host = { serverId: "server", label: "Test", status: "online" };
+const target = { hostId: "server", agentId: "agent", workspaceId: null };
+const theme = {
+  surface1: "#111111", border: "#333333", foreground: "#eeeeee", foregroundMuted: "#aaaaaa",
+  statusSuccess: "#44cc66", statusWarning: "#ffaa11", statusDanger: "#cc4444",
+};
+const goodSound = { ok: true, base64: "AA==", mimeType: "audio/mpeg" } as const;
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+const runtimes: AlertsRuntime[] = [];
+function fixture() {
+  let observer: AttentionObserver | undefined;
+  const refresh = vi.fn<() => Promise<unknown>>().mockResolvedValue(undefined);
+  const api: AttentionApi = {
+    agents: { ref: () => ({ refresh, current: () => ({ title: "Agent" }) }) },
+    observeEvents: () => ({
+      subscribe(next) { observer = next; return () => {}; },
+      release: async () => {},
+    }),
+  };
+  const callbacks: { click: Parameters<AlertsRuntimeDeps["openClickStream"]>[0]; closed: () => void }[] = [];
+  const release = vi.fn();
+  const deps = {
+    clientId: "test", resolveApi: vi.fn(() => api),
+    readSettings: vi.fn<AlertsRuntimeDeps["readSettings"]>().mockResolvedValue(AlertSettingsSchema.parse({})),
+    loadSound: vi.fn<AlertsRuntimeDeps["loadSound"]>().mockResolvedValue(goodSound),
+    playAudio: vi.fn<AlertsRuntimeDeps["playAudio"]>().mockResolvedValue(undefined),
+    claimWindow: vi.fn<AlertsRuntimeDeps["claimWindow"]>().mockResolvedValue({ claimed: true }),
+    showFloating: vi.fn<AlertsRuntimeDeps["showFloating"]>().mockResolvedValue({ shown: true }),
+    openClickStream: vi.fn<AlertsRuntimeDeps["openClickStream"]>((click, closed) => {
+      callbacks.push({ click, closed });
+      return { ready: Promise.resolve(), release };
+    }),
+    desktopPlatform: vi.fn<AlertsRuntimeDeps["desktopPlatform"]>().mockReturnValue(null),
+    isWindowFocused: vi.fn(() => false), isAgentFocused: vi.fn(() => false),
+    theme: vi.fn<AlertsRuntimeDeps["theme"]>().mockReturnValue(theme),
+    showToast: vi.fn<AlertsRuntimeDeps["showToast"]>().mockReturnValue(true),
+    openTarget: vi.fn(),
+  } satisfies AlertsRuntimeDeps;
+  function start() {
+    const runtime = createAlertsRuntime(deps);
+    runtimes.push(runtime);
+    runtime.setHosts([host]);
+    return runtime;
+  }
+  let turn = 0;
+  function alert() {
+    observer?.update({ type: ATTENTION_EVENT, payload: { agentId: "agent", reason: "finished", timestamp: String(++turn) } });
+    return vi.advanceTimersByTimeAsync(0);
+  }
+  return { deps, start, alert, refresh, callbacks, release };
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  for (const runtime of runtimes.splice(0)) runtime.dispose();
+  vi.useRealTimers();
+});
+
+it("delivers nothing with unreadable or muted settings", async () => {
+  const { deps, start, alert } = fixture();
+  deps.readSettings.mockResolvedValueOnce(null).mockResolvedValueOnce(AlertSettingsSchema.parse({ muted: true }));
+  start();
+  await alert();
+  await alert();
+  expect(deps.showToast).not.toHaveBeenCalled();
+  expect(deps.showFloating).not.toHaveBeenCalled();
+  expect(deps.playAudio).not.toHaveBeenCalled();
+});
+
+it("keeps sound and visual delivery independent", async () => {
+  const { deps, start, alert } = fixture();
+  start();
+  deps.showToast.mockImplementationOnce(() => { throw new Error("surface"); });
+  await alert();
+  expect(deps.playAudio).toHaveBeenCalledOnce();
+  deps.playAudio.mockRejectedValueOnce(new Error("player"));
+  await alert();
+  expect(deps.showToast).toHaveBeenCalledTimes(2);
+});
+
+it.each([true, false])("awaits the click stream before a card (ready: %s)", async (accepted) => {
+  const { deps, start, alert, release } = fixture();
+  deps.desktopPlatform.mockReturnValue("win32");
+  const ready = deferred<void>();
+  deps.openClickStream.mockReturnValueOnce({ ready: ready.promise, release });
+  start();
+  await alert();
+  expect(deps.showFloating).not.toHaveBeenCalled();
+  expect(deps.claimWindow).not.toHaveBeenCalled();
+  if (accepted) ready.resolve();
+  else ready.reject(new Error("refused"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(deps.showFloating).toHaveBeenCalledTimes(accepted ? 1 : 0);
+  expect(deps.showToast).toHaveBeenCalledTimes(accepted ? 0 : 1);
+  if (!accepted) expect(release).toHaveBeenCalledOnce();
+});
+
+it("makes one stream and claim for simultaneous alerts", async () => {
+  const { deps, start, alert, release } = fixture();
+  deps.desktopPlatform.mockReturnValue("win32");
+  const ready = deferred<void>();
+  deps.openClickStream.mockReturnValueOnce({ ready: ready.promise, release });
+  start();
+  await alert();
+  await alert();
+  ready.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(deps.openClickStream).toHaveBeenCalledOnce();
+  expect(deps.claimWindow).toHaveBeenCalledOnce();
+  expect(deps.showFloating).toHaveBeenCalledTimes(2);
+});
+
+it("falls back after helper failure and retries floating on the next alert", async () => {
+  const { deps, start, alert } = fixture();
+  deps.desktopPlatform.mockReturnValue("win32");
+  deps.showFloating.mockResolvedValueOnce({ shown: false, reason: "helper-failed" });
+  start();
+  await alert();
+  await alert();
+  expect(deps.showFloating).toHaveBeenCalledTimes(2);
+  expect(deps.showToast).toHaveBeenCalledOnce();
+  expect(deps.claimWindow).toHaveBeenCalledOnce();
+});
+
+it("reopens after a closed stream and navigates only for clicks with a target", async () => {
+  const { deps, start, alert, callbacks } = fixture();
+  deps.desktopPlatform.mockReturnValue("win32");
+  start();
+  await alert();
+  callbacks[0].closed();
+  await alert();
+  expect(deps.openClickStream).toHaveBeenCalledTimes(2);
+  expect(deps.claimWindow).toHaveBeenCalledTimes(2);
+  callbacks[0].click({ cardId: "stale", target });
+  callbacks[1].click({ cardId: "sample", target: null });
+  callbacks[1].click({ cardId: "current", target });
+  expect(deps.openTarget.mock.calls).toEqual([[target]]);
+});
+
+it("claims again after an alert gets no-window", async () => {
+  const { deps, start, alert } = fixture();
+  deps.desktopPlatform.mockReturnValue("win32");
+  deps.showFloating.mockResolvedValueOnce({ shown: false, reason: "no-window" });
+  start();
+  await alert();
+  await alert();
+  expect(deps.claimWindow).toHaveBeenCalledTimes(2);
+  expect(deps.openClickStream).toHaveBeenCalledOnce();
+  expect(deps.showToast).toHaveBeenCalledOnce();
+});
+
+it.each(["no-window", "no-click-stream"] as const)("a second floating test recovers from %s", async (reason) => {
+  const { deps, start } = fixture();
+  deps.desktopPlatform.mockReturnValue("win32");
+  deps.showFloating.mockResolvedValueOnce({ shown: false, reason });
+  const runtime = start();
+  expect(await runtime.testFloating()).toEqual({ ok: false, reason });
+  expect(await runtime.testFloating()).toEqual({ ok: true });
+  expect(deps.claimWindow).toHaveBeenCalledTimes(2);
+  expect(deps.openClickStream).toHaveBeenCalledTimes(reason === "no-window" ? 1 : 2);
+  expect(deps.showToast).not.toHaveBeenCalled();
+});
+
+it("stops visual delivery after disposal while awaiting an agent title", async () => {
+  const { deps, start, alert, refresh } = fixture();
+  deps.desktopPlatform.mockReturnValue("win32");
+  const title = deferred<unknown>();
+  refresh.mockReturnValueOnce(title.promise);
+  const runtime = start();
+  await alert();
+  expect(refresh).toHaveBeenCalledOnce();
+  runtime.dispose();
+  title.resolve(null);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(deps.showToast).not.toHaveBeenCalled();
+  expect(deps.showFloating).not.toHaveBeenCalled();
+});
+
+it("does not play a custom file resolved after disposal", async () => {
+  const { deps, start } = fixture();
+  const file = deferred<typeof goodSound>();
+  deps.loadSound.mockReturnValueOnce(file.promise);
+  const runtime = start();
+  const sound = runtime.testSound("error", "path.wav");
+  runtime.dispose();
+  file.resolve(goodSound);
+  expect(await sound).toEqual({ played: "none", fileError: null, playerError: null });
+  expect(deps.playAudio).not.toHaveBeenCalled();
+});
+
+it.each([null, "win32"])("does not claim with floating unavailable or disabled (%s)", async (platform) => {
+  const { deps, start, alert } = fixture();
+  deps.desktopPlatform.mockReturnValue(platform);
+  deps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ floatingEnabled: platform === null }));
+  start();
+  await alert();
+  expect(deps.showToast).toHaveBeenCalledOnce();
+  expect(deps.openClickStream).not.toHaveBeenCalled();
+  expect(deps.claimWindow).not.toHaveBeenCalled();
+});
+
+it("polls connection identity every five seconds and stops after disposal", async () => {
+  const { deps, start } = fixture();
+  const runtime = start();
+  deps.resolveApi.mockClear();
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(deps.resolveApi).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(deps.resolveApi).toHaveBeenCalledOnce();
+  runtime.dispose();
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(deps.resolveApi).toHaveBeenCalledOnce();
+});
+
+it("reports built-in, custom, file and player outcomes", async () => {
+  const { deps, start } = fixture();
+  const runtime = start();
+  expect(await runtime.testSound("completion", "")).toEqual({ played: "builtin", fileError: null, playerError: null });
+  expect(await runtime.testSound("completion", "song.mp3")).toEqual({ played: "custom", fileError: null, playerError: null });
+  expect(deps.playAudio.mock.calls[1]).toEqual([{ base64: "AA==", mimeType: "audio/mpeg" }]);
+  deps.loadSound.mockResolvedValueOnce({ ok: false, error: "not-found" });
+  expect(await runtime.testSound("error", "missing.wav")).toEqual({ played: "builtin", fileError: "not-found", playerError: null });
+  deps.playAudio.mockRejectedValueOnce(new Error("custom player"));
+  expect(await runtime.testSound("error", "song.mp3")).toEqual({ played: "builtin", fileError: null, playerError: "custom player" });
+  deps.playAudio.mockRejectedValue(new Error("player"));
+  expect(await runtime.testSound("error", "song.mp3")).toEqual({ played: "none", fileError: null, playerError: "player" });
+});
+
+it("reports test toast and floating failures with their reason", async () => {
+  const { deps, start } = fixture();
+  const runtime = start();
+  expect(await runtime.testFloating()).toEqual({ ok: false, reason: "not-desktop" });
+  deps.desktopPlatform.mockReturnValue("win32");
+  deps.theme.mockReturnValue(null);
+  expect(runtime.testToast()).toEqual({ ok: false, reason: "no-theme" });
+  expect(await runtime.testFloating()).toEqual({ ok: false, reason: "no-theme" });
+  deps.theme.mockReturnValue(theme);
+  deps.showToast.mockReturnValueOnce(false);
+  expect(runtime.testToast()).toEqual({ ok: false, reason: "no-toast-surface" });
+  expect(runtime.testToast()).toEqual({ ok: true });
+  const reason: FloatingFailure = "helper-failed";
+  deps.claimWindow.mockResolvedValueOnce({ claimed: false, reason });
+  expect(await runtime.testFloating()).toEqual({ ok: false, reason });
+});
