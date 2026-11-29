@@ -1,0 +1,65 @@
+import { z } from "zod";
+import { AlertKindSchema, type AlertKind } from "./settings";
+
+export const AlertTargetSchema = z.object({
+  hostId: z.string().min(1),
+  agentId: z.string().min(1),
+  workspaceId: z.string().nullable(),
+});
+export type AlertTarget = z.infer<typeof AlertTargetSchema>;
+
+export const AlertCardSchema = z.object({
+  id: z.string().min(1),
+  kind: AlertKindSchema,
+  badge: z.string(),
+  title: z.string(),
+  body: z.string(),
+  hostLabel: z.string(),
+  target: AlertTargetSchema.nullable(),
+});
+export type AlertCard = z.infer<typeof AlertCardSchema>;
+
+export const ALERT_BADGE: Record<AlertKind, string> = {
+  completion: "Completed",
+  needsInput: "Needs input",
+  error: "Error",
+};
+export const ALERT_GLYPH: Record<AlertKind, string> = {
+  completion: "✓",
+  needsInput: "?",
+  error: "!",
+};
+
+export const FloatingThemeSchema = z.object({
+  surface: z.string(),
+  border: z.string(),
+  foreground: z.string(),
+  foregroundMuted: z.string(),
+  accent: z.string(),
+});
+export type FloatingTheme = z.infer<typeof FloatingThemeSchema>;
+
+export interface AlertThemeColors {
+  surface1: string;
+  border: string;
+  foreground: string;
+  foregroundMuted: string;
+  statusSuccess: string;
+  statusWarning: string;
+  statusDanger: string;
+}
+
+export function floatingThemeFor(kind: AlertKind, colors: AlertThemeColors): FloatingTheme {
+  const accent = {
+    completion: colors.statusSuccess,
+    needsInput: colors.statusWarning,
+    error: colors.statusDanger,
+  };
+  return {
+    surface: colors.surface1,
+    border: colors.border,
+    foreground: colors.foreground,
+    foregroundMuted: colors.foregroundMuted,
+    accent: accent[kind],
+  };
+}

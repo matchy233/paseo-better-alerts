@@ -1,0 +1,52 @@
+import { defineSettings } from "@getpaseo/plugin";
+import { z } from "zod";
+
+export const ALERT_KINDS = ["completion", "needsInput", "error"] as const;
+export const AlertKindSchema = z.enum(ALERT_KINDS);
+export type AlertKind = z.infer<typeof AlertKindSchema>;
+
+export const ALERT_MODES = ["off", "sound", "visual", "visual-and-sound"] as const;
+export const AlertModeSchema = z.enum(ALERT_MODES);
+export type AlertMode = z.infer<typeof AlertModeSchema>;
+
+export const FLOATING_CORNERS = ["bottom-right", "top-right"] as const;
+export const FloatingCornerSchema = z.enum(FLOATING_CORNERS);
+export type FloatingCorner = z.infer<typeof FloatingCornerSchema>;
+
+export const AUTO_DISMISS_SECONDS_OPTIONS = [3, 4, 6, 8, 10, 15, 30] as const;
+export const MAX_STACKED_CARDS_OPTIONS = [1, 2, 3, 4, 5, 6] as const;
+
+export const EventSettingsSchema = z.object({
+  enabled: z.boolean().default(true),
+  soundPath: z.string().default(""),
+});
+export type EventSettings = z.infer<typeof EventSettingsSchema>;
+
+export const AlertSettingsSchema = z.object({
+  mode: AlertModeSchema.default("visual-and-sound"),
+  muted: z.boolean().default(false),
+  floatingEnabled: z.boolean().default(true),
+  floatingCorner: FloatingCornerSchema.default("bottom-right"),
+  autoDismissSeconds: z.literal(AUTO_DISMISS_SECONDS_OPTIONS).default(6),
+  maxStackedCards: z.literal(MAX_STACKED_CARDS_OPTIONS).default(4),
+  suppressWhenAgentFocused: z.boolean().default(true),
+  events: z
+    .object({
+      completion: EventSettingsSchema.prefault({}),
+      needsInput: EventSettingsSchema.prefault({}),
+      error: EventSettingsSchema.prefault({}),
+    })
+    .prefault({}),
+});
+export type AlertSettings = z.infer<typeof AlertSettingsSchema>;
+
+export const SETTINGS_ID = "alerts";
+export const alertSettings = defineSettings({
+  id: SETTINGS_ID,
+  scope: "host",
+  version: 1,
+  schema: AlertSettingsSchema,
+});
+
+export const SETTINGS_SCREEN_ID = "better-alerts";
+export const JUMP_SCREEN_ID = "jump";
