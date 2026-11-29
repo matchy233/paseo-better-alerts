@@ -6,7 +6,8 @@ import type { AlertTarget, AlertThemeColors } from "../shared/alerts";
 import { claimWindowRpc, floatingClicksSubscription, loadSoundRpc, showFloatingRpc } from "../shared/contracts";
 import { sameComposer } from "../shared/routing";
 import type { AlertsRuntimeDeps, ToastCardRequest } from "../shared/runtime";
-import { AlertSettingsSchema, SETTINGS_ID, type AlertKind } from "../shared/settings";
+import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID, type AlertKind } from "../shared/settings";
+import type { PendingJump } from "./jump-screen";
 import { desktopPlatform, isWindowFocused, markWindowTitle, showToastCard } from "./web";
 
 export interface MountedState {
@@ -35,6 +36,7 @@ function showNativeToast(toast: ToastApi | null, request: ToastCardRequest): boo
 
 export function createEffects(client: PluginClientContext) {
   const mounted: MountedState = { theme: null, hostId: null, toast: null };
+  const pendingJump: PendingJump = { target: null };
   const clientId = randomId("c");
 
   const deps: AlertsRuntimeDeps = {
@@ -78,8 +80,16 @@ export function createEffects(client: PluginClientContext) {
     theme: () => mounted.theme,
     showToast: (request) =>
       Platform.OS === "web" ? showToastCard(request) : showNativeToast(mounted.toast, request),
-    openTarget() {},
+    openTarget(target) {
+      const jump = () => {
+        pendingJump.target = target;
+        client.openScreen({ screenId: JUMP_SCREEN_ID, params: { hostId: target.hostId, agentId: target.agentId } });
+      };
+      const [composer] = target.hostId === mounted.hostId ? client.composers({ agentId: target.agentId }) : [];
+      if (composer) composer.focus().catch(jump);
+      else jump();
+    },
   };
 
-  return { deps, mounted };
+  return { deps, mounted, pendingJump };
 }
