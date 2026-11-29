@@ -50,7 +50,9 @@ it("does nothing on unsupported platforms", async () => {
 it("starts once and acknowledges captures, shows, and clicks", async () => {
   const { driver, start, children } = fixture();
   const click = vi.fn();
+  const dismissed = vi.fn();
   driver.onClick(click);
+  driver.onDismiss(dismissed);
   const captured = driver.capture("found");
   const missing = driver.capture("missing");
   const shown = driver.show(card);
@@ -65,11 +67,13 @@ it("starts once and acknowledges captures, shows, and clicks", async () => {
   helper.reply({ type: "shown", key: "a" });
   helper.reply({ type: "failed", key: "b", message: "failed" });
   helper.reply({ type: "clicked", key: "a", activated: true });
+  helper.reply({ type: "dismissed", key: "a", reason: "click" });
   expect(await captured).toEqual({ ok: true, hwnd: "23" });
   expect(await missing).toEqual({ ok: false, reason: "no-window" });
   expect(await shown).toBe(true);
   expect(await failed).toBe(false);
   expect(click).toHaveBeenCalledWith("a");
+  expect(dismissed).toHaveBeenCalledWith("a");
   helper.emit("exit", 0);
 });
 

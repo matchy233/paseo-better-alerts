@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { CaptureResult, FloatingDriver } from "./driver";
 import { HELPER_PS1, OVERLAY_CORE_CSHARP } from "./overlay-core";
 import { OVERLAY_VIEW_CSHARP } from "./overlay-view";
-import { createLineDecoder, encodeCommand, type HelperCommand, type HelperEvent } from "./protocol";
+import { createLineDecoder, encodeCommand, type HelperCard, type HelperCommand, type HelperEvent } from "./protocol";
 
 interface HelperChild extends Pick<ChildProcessWithoutNullStreams, "kill" | "stdin" | "stdout" | "stderr"> {
   on(event: "exit" | "error", listener: () => void): unknown;
@@ -67,15 +67,17 @@ function exitedWithin(session: Session, ms: number): Promise<boolean> {
   return result.promise;
 }
 
-export function createWindowsDriver(spawn: (script: string) => HelperChild = spawnHelper): FloatingDriver {
-  const clicks = new Set<(key: string) => void>();
-  const dismissals = new Set<(key: string) => void>();
-  const exits = new Set<() => void>();
-  let active: Session | undefined;
-  let disposed: Promise<void> | undefined;
+class WindowsDriver {
+  readonly clicks = new Set<(key: string) => void>();
+  readonly dismissals = new Set<(key: string) => void>();
+  readonly exits = new Set<() => void>();
+  private active: Session | undefined;
+  private disposed: Promise<void> | undefined;
 
-  function detach(session: Session): void {
-    active = undefined;
+  constructor(private readonly spawn: (script: string) => HelperChild) {}
+
+  private detach(session: Session): void {
+    this.active = undefined;
     session.ready.settle(false);
     for (const capture of session.captures.values()) capture.settle(HELPER_FAILED);
     for (const show of session.shows.values()) show.settle(false);
@@ -84,52 +86,54 @@ export function createWindowsDriver(spawn: (script: string) => HelperChild = spa
     session.written.clear();
   }
 
-  function lost(session: Session, kill: boolean): void {
-    if (session !== active) return;
-    detach(session);
+  private lost(session: Session, kill: boolean): void {
+    if (session !== this.active) return;
+    this.detach(session);
     if (kill || session.starting) session.child.kill();
     removeDirectory(session.directory);
-    if (!session.starting) for (const listener of exits) listener();
+    if (!session.starting) for (const listener of this.exits) listener();
   }
 
-  function settleShow(session: Session, key: string, shown: boolean): void {
+  private settleShow(session: Session, key: string, shown: boolean): void {
     session.shows.get(key)?.settle(shown);
     session.shows.delete(key);
   }
 
-  function receive(session: Session, event: HelperEvent): void {
-    if (session !== active) return;
+  private settleCapture(session: Session, token: string, hwnd: string | null): void {
+    session.captures.get(token)?.settle(hwnd ? { ok: true, hwnd } : { ok: false, reason: "no-window" });
+    session.captures.delete(token);
+  }
+
+  private receive(session: Session, event: HelperEvent): void {
+    if (session !== this.active) return;
     switch (event.type) {
       case "ready":
         session.starting = false;
         session.ready.settle(true);
         break;
       case "captured":
-        session.captures.get(event.token)?.settle(event.hwnd
-          ? { ok: true, hwnd: event.hwnd }
-          : { ok: false, reason: "no-window" });
-        session.captures.delete(event.token);
+        this.settleCapture(session, event.token, event.hwnd);
         break;
       case "shown":
-        settleShow(session, event.key, true);
+        this.settleShow(session, event.key, true);
         break;
       case "failed":
         session.written.delete(event.key);
-        settleShow(session, event.key, false);
+        this.settleShow(session, event.key, false);
         break;
       case "clicked":
-        for (const listener of clicks) listener(event.key);
+        this.clicks.forEach((listener) => listener(event.key));
         break;
       case "dismissed":
         session.written.delete(event.key);
-        settleShow(session, event.key, false);
-        for (const listener of dismissals) listener(event.key);
+        this.settleShow(session, event.key, false);
+        this.dismissals.forEach((listener) => listener(event.key));
         break;
     }
   }
 
-  function start(): Session | undefined {
-    if (disposed || active) return active;
+  private start(): Session | undefined {
+    if (this.disposed || this.active) return this.active;
     let directory: string | undefined;
     try {
       directory = mkdtempSync(join(tmpdir(), "paseo-better-alerts-"));
@@ -137,21 +141,21 @@ export function createWindowsDriver(spawn: (script: string) => HelperChild = spa
       writeFileSync(join(directory, "core.cs"), OVERLAY_CORE_CSHARP);
       writeFileSync(join(directory, "view.cs"), OVERLAY_VIEW_CSHARP);
       writeFileSync(script, HELPER_PS1);
-      const child = spawn(script);
+      const child = this.spawn(script);
       const exit = pending<boolean>();
       const session: Session = {
         child, directory, ready: pending(), exited: exit.promise, starting: true,
         captures: new Map(), shows: new Map(), written: new Set(),
       };
-      active = session;
-      session.ready.after(20000, () => lost(session, true));
-      child.stdout.on("data", createLineDecoder((event) => receive(session, event)));
+      this.active = session;
+      session.ready.after(20000, () => this.lost(session, true));
+      child.stdout.on("data", createLineDecoder((event) => this.receive(session, event)));
       child.stderr.resume();
-      child.stdin.on("error", () => lost(session, true));
-      child.on("error", () => lost(session, true));
+      child.stdin.on("error", () => this.lost(session, true));
+      child.on("error", () => this.lost(session, true));
       child.on("exit", () => {
         exit.settle(true);
-        lost(session, false);
+        this.lost(session, false);
       });
       return session;
     } catch {
@@ -160,14 +164,14 @@ export function createWindowsDriver(spawn: (script: string) => HelperChild = spa
     }
   }
 
-  function dismiss(key: string): void {
-    const session = active;
+  dismiss(key: string): void {
+    const session = this.active;
     if (!session) return;
-    settleShow(session, key, false);
+    this.settleShow(session, key, false);
     if (session.written.delete(key)) send(session, { type: "dismiss", key });
   }
 
-  async function stop(session: Session): Promise<void> {
+  private async stop(session: Session): Promise<void> {
     if (session.starting) {
       session.child.kill();
     } else {
@@ -180,45 +184,54 @@ export function createWindowsDriver(spawn: (script: string) => HelperChild = spa
     removeDirectory(session.directory);
   }
 
+  async capture(token: string): Promise<CaptureResult> {
+    const session = this.start();
+    if (!session || !(await session.ready.promise) || this.active !== session) return HELPER_FAILED;
+    const existing = session.captures.get(token);
+    if (existing) return existing.promise;
+    const result = pending<CaptureResult>();
+    session.captures.set(token, result);
+    result.after(2500, () => {
+      session.captures.delete(token);
+      result.settle(HELPER_FAILED);
+    });
+    send(session, { type: "capture", token });
+    return result.promise;
+  }
+
+  async show(card: HelperCard): Promise<boolean> {
+    const session = this.start();
+    if (!session) return false;
+    const { key } = card;
+    const result = pending<boolean>();
+    session.shows.set(key, result);
+    if (await session.ready.promise && session.shows.get(key) === result) {
+      session.written.add(key);
+      result.after(3000, () => this.dismiss(key));
+      send(session, { type: "show", ...card });
+    }
+    return result.promise;
+  }
+
+  dispose(): Promise<void> {
+    if (this.disposed) return this.disposed;
+    const session = this.active;
+    if (session) this.detach(session);
+    this.disposed = session ? this.stop(session) : Promise.resolve();
+    return this.disposed;
+  }
+}
+
+export function createWindowsDriver(spawn: (script: string) => HelperChild = spawnHelper): FloatingDriver {
+  const driver = new WindowsDriver(spawn);
   return {
     supported: true,
-    async capture(token) {
-      const session = start();
-      if (!session || !(await session.ready.promise) || active !== session) return HELPER_FAILED;
-      const existing = session.captures.get(token);
-      if (existing) return existing.promise;
-      const result = pending<CaptureResult>();
-      session.captures.set(token, result);
-      result.after(2500, () => {
-        session.captures.delete(token);
-        result.settle(HELPER_FAILED);
-      });
-      send(session, { type: "capture", token });
-      return result.promise;
-    },
-    async show(card) {
-      const session = start();
-      if (!session) return false;
-      const { key } = card;
-      const result = pending<boolean>();
-      session.shows.set(key, result);
-      if (await session.ready.promise && session.shows.get(key) === result) {
-        session.written.add(key);
-        result.after(3000, () => dismiss(key));
-        send(session, { type: "show", ...card });
-      }
-      return result.promise;
-    },
-    dismiss,
-    onClick: (listener) => listen(clicks, listener),
-    onDismiss: (listener) => listen(dismissals, listener),
-    onExit: (listener) => listen(exits, listener),
-    dispose() {
-      if (disposed) return disposed;
-      const session = active;
-      if (session) detach(session);
-      disposed = session ? stop(session) : Promise.resolve();
-      return disposed;
-    },
+    capture: driver.capture.bind(driver),
+    show: driver.show.bind(driver),
+    dismiss: driver.dismiss.bind(driver),
+    onClick: (listener) => listen(driver.clicks, listener),
+    onDismiss: (listener) => listen(driver.dismissals, listener),
+    onExit: (listener) => listen(driver.exits, listener),
+    dispose: driver.dispose.bind(driver),
   };
 }

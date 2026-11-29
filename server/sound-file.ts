@@ -42,6 +42,28 @@ function fileError(error: unknown): SoundError {
   return "read-failed";
 }
 
+function storeSound(cache: Map<string, CacheEntry>, path: string, entry: CacheEntry): void {
+  cache.set(path, entry);
+  const oldest = cache.keys().next();
+  if (cache.size > 3 && !oldest.done) cache.delete(oldest.value);
+}
+
+async function loadFile(file: FileHandle, path: string, mimeType: MimeType, cache: Map<string, CacheEntry>): Promise<LoadSoundResult> {
+  const stats = await file.stat();
+  const { size, mtimeMs } = stats;
+  if (!stats.isFile()) return { ok: false, error: "not-a-file" };
+  const cached = cache.get(path);
+  if (cached?.mtimeMs === mtimeMs && cached.size === size) return cached.sound;
+  if (size > MAX_SOUND_BYTES) return { ok: false, error: "too-large" };
+  const bytes = await readBounded(file);
+  if (bytes.length > MAX_SOUND_BYTES) return { ok: false, error: "too-large" };
+  if (!validHeader(bytes, mimeType)) return { ok: false, error: "invalid-audio" };
+
+  const sound: LoadedSound = { ok: true, base64: bytes.toString("base64"), mimeType };
+  storeSound(cache, path, { mtimeMs, size, sound });
+  return sound;
+}
+
 export function createSoundLoader(openFile: (path: string) => Promise<FileHandle> = open) {
   const cache = new Map<string, CacheEntry>();
   return async function load(path: string): Promise<LoadSoundResult> {
@@ -52,21 +74,7 @@ export function createSoundLoader(openFile: (path: string) => Promise<FileHandle
     try {
       const file = await openFile(path);
       try {
-        const stats = await file.stat();
-        const { size, mtimeMs } = stats;
-        if (!stats.isFile()) return { ok: false, error: "not-a-file" };
-        const cached = cache.get(path);
-        if (cached?.mtimeMs === mtimeMs && cached.size === size) return cached.sound;
-        if (size > MAX_SOUND_BYTES) return { ok: false, error: "too-large" };
-        const bytes = await readBounded(file);
-        if (bytes.length > MAX_SOUND_BYTES) return { ok: false, error: "too-large" };
-        if (!validHeader(bytes, mimeType)) return { ok: false, error: "invalid-audio" };
-
-        const sound: LoadedSound = { ok: true, base64: bytes.toString("base64"), mimeType };
-        cache.set(path, { mtimeMs, size, sound });
-        const oldest = cache.keys().next();
-        if (cache.size > 3 && !oldest.done) cache.delete(oldest.value);
-        return sound;
+        return await loadFile(file, path, mimeType, cache);
       } finally {
         await file.close();
       }

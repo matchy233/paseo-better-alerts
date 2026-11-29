@@ -5,14 +5,18 @@ export interface AlertPlan {
   visual: "none" | "toast" | "floating";
 }
 
+function alertsEnabled(settings: AlertSettings, kind: AlertKind): boolean {
+  return !settings.muted && settings.mode !== "off" && settings.events[kind].enabled;
+}
+
 export function planAlert(
   settings: AlertSettings,
   kind: AlertKind,
   { windowFocused, agentFocused, floatingReady }: { windowFocused: boolean; agentFocused: boolean; floatingReady: boolean },
 ): AlertPlan {
-  const { muted, mode, events, suppressWhenAgentFocused, floatingEnabled } = settings;
+  const { mode, suppressWhenAgentFocused, floatingEnabled } = settings;
   const suppressed = suppressWhenAgentFocused && windowFocused && agentFocused;
-  if (muted || mode === "off" || !events[kind].enabled || suppressed) return { sound: false, visual: "none" };
+  if (!alertsEnabled(settings, kind) || suppressed) return { sound: false, visual: "none" };
   if (mode === "sound") return { sound: true, visual: "none" };
   const floating = !windowFocused && floatingEnabled && floatingReady;
   return { sound: mode === "visual-and-sound", visual: floating ? "floating" : "toast" };

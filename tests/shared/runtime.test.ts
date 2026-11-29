@@ -92,6 +92,19 @@ it("keeps sound and visual delivery independent", async () => {
   expect(deps.showToast).toHaveBeenCalledTimes(2);
 });
 
+it("opens a toast target only while its runtime is active", async () => {
+  const { deps, start, alert } = fixture();
+  const runtime = start();
+  await alert();
+  const [delivered] = deps.showToast.mock.calls[0];
+  delivered.onPress();
+  expect(runtime.testToast()).toEqual({ ok: true });
+  deps.showToast.mock.calls[1][0].onPress();
+  runtime.dispose();
+  delivered.onPress();
+  expect(deps.openTarget.mock.calls).toEqual([[target]]);
+});
+
 it.each([true, false])("awaits the click stream before a card (ready: %s)", async (accepted) => {
   const { deps, start, alert, release } = fixture();
   deps.desktopPlatform.mockReturnValue("win32");
@@ -134,6 +147,31 @@ it("falls back after helper failure and retries floating on the next alert", asy
   expect(deps.showFloating).toHaveBeenCalledTimes(2);
   expect(deps.showToast).toHaveBeenCalledOnce();
   expect(deps.claimWindow).toHaveBeenCalledOnce();
+});
+
+it("falls back after an RPC rejection and retries on the next alert", async () => {
+  const { deps, start, alert } = fixture();
+  deps.desktopPlatform.mockReturnValue("win32");
+  deps.showFloating.mockRejectedValueOnce(new Error("RPC disconnected"));
+  start();
+  await alert();
+  await alert();
+  expect(deps.showFloating).toHaveBeenCalledTimes(2);
+  expect(deps.showToast).toHaveBeenCalledOnce();
+});
+
+it("drops a floating acknowledgement that arrives after disposal", async () => {
+  const { deps, start, alert } = fixture();
+  deps.desktopPlatform.mockReturnValue("win32");
+  const show = deferred<{ shown: false; reason: "no-window" }>();
+  deps.showFloating.mockReturnValueOnce(show.promise);
+  const runtime = start();
+  await alert();
+  expect(deps.showFloating).toHaveBeenCalledOnce();
+  runtime.dispose();
+  show.resolve({ shown: false, reason: "no-window" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(deps.showToast).not.toHaveBeenCalled();
 });
 
 it("reopens after a closed stream and navigates only for clicks with a target", async () => {
@@ -255,4 +293,6 @@ it("reports test toast and floating failures with their reason", async () => {
   const reason: FloatingFailure = "helper-failed";
   deps.claimWindow.mockResolvedValueOnce({ claimed: false, reason });
   expect(await runtime.testFloating()).toEqual({ ok: false, reason });
+  deps.showFloating.mockResolvedValueOnce({ shown: false });
+  expect(await runtime.testFloating()).toEqual({ ok: false, reason: "helper-failed" });
 });

@@ -41,83 +41,96 @@ interface Feed {
   unsubscribe?: () => void;
 }
 
-export function createHostObserver(deps: {
+interface ObserverDeps {
   resolveApi: ResolveApi;
   onAttention(host: HostSummary, event: AttentionEvent): void;
-}): HostObserver {
-  let hosts = new Map<string, HostSummary>();
-  const feeds = new Map<string, Feed>();
-  let disposed = false;
+}
 
-  function drop(serverId: string): void {
-    const feed = feeds.get(serverId);
+class Observer {
+  private hosts = new Map<string, HostSummary>();
+  private readonly feeds = new Map<string, Feed>();
+  private disposed = false;
+
+  constructor(private readonly deps: ObserverDeps) {}
+
+  private drop(serverId: string): void {
+    const feed = this.feeds.get(serverId);
     if (!feed) return;
-    feeds.delete(serverId);
+    this.feeds.delete(serverId);
     feed.unsubscribe?.();
     void feed.subscription.release().catch(() => {});
   }
 
-  function open(serverId: string, api: AttentionApi): void {
+  private open(serverId: string, api: AttentionApi): void {
     const subscription = api.observeEvents([ATTENTION_EVENT], { notifications: false });
     const feed: Feed = { api, subscription };
-    feeds.set(serverId, feed);
+    this.feeds.set(serverId, feed);
     const unsubscribe = subscription.subscribe({
       snapshot() {},
-      update(message) {
-        if (feeds.get(serverId) !== feed || message.type !== ATTENTION_EVENT) return;
-        const host = hosts.get(serverId);
+      update: (message) => {
+        if (this.feeds.get(serverId) !== feed || message.type !== ATTENTION_EVENT) return;
+        const host = this.hosts.get(serverId);
         const parsed = AttentionEventSchema.safeParse(message.payload);
-        if (host && parsed.success) deps.onAttention(host, parsed.data);
+        if (host && parsed.success) this.deps.onAttention(host, parsed.data);
       },
-      error() {
-        if (feeds.get(serverId) === feed) drop(serverId);
+      error: () => {
+        if (this.feeds.get(serverId) === feed) this.drop(serverId);
       },
     });
-    if (feeds.get(serverId) === feed) feed.unsubscribe = unsubscribe;
+    if (this.feeds.get(serverId) === feed) feed.unsubscribe = unsubscribe;
     else unsubscribe();
   }
 
-  function sync(): void {
-    for (const serverId of feeds.keys()) {
-      if (!hosts.has(serverId)) drop(serverId);
+  sync(): void {
+    for (const serverId of this.feeds.keys()) {
+      if (!this.hosts.has(serverId)) this.drop(serverId);
     }
-    for (const serverId of hosts.keys()) {
+    for (const serverId of this.hosts.keys()) {
       try {
-        const api = deps.resolveApi(serverId);
-        if (feeds.get(serverId)?.api === api) continue;
-        drop(serverId);
-        open(serverId, api);
+        const api = this.deps.resolveApi(serverId);
+        if (this.feeds.get(serverId)?.api === api) continue;
+        this.drop(serverId);
+        this.open(serverId, api);
       } catch {
-        drop(serverId);
+        this.drop(serverId);
       }
     }
   }
 
+  setHosts(summaries: readonly HostSummary[]): void {
+    if (this.disposed) return;
+    this.hosts = new Map(summaries.map((host) => [host.serverId, host]));
+    this.sync();
+  }
+
+  async agentTitle(serverId: string, agentId: string): Promise<string | null> {
+    const feed = this.feeds.get(serverId);
+    if (!feed) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const ref = feed.api.agents.ref(agentId);
+      const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 1500); });
+      return await Promise.race([ref.refresh().then(() => ref.current()?.title ?? null), timeout]);
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.hosts.clear();
+    for (const serverId of this.feeds.keys()) this.drop(serverId);
+  }
+}
+
+export function createHostObserver(deps: ObserverDeps): HostObserver {
+  const observer = new Observer(deps);
   return {
-    setHosts(summaries) {
-      if (disposed) return;
-      hosts = new Map(summaries.map((host) => [host.serverId, host]));
-      sync();
-    },
-    sync,
-    async agentTitle(serverId, agentId) {
-      const feed = feeds.get(serverId);
-      if (!feed) return null;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        const ref = feed.api.agents.ref(agentId);
-        const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 1500); });
-        return await Promise.race([ref.refresh().then(() => ref.current()?.title ?? null), timeout]);
-      } catch {
-        return null;
-      } finally {
-        clearTimeout(timer);
-      }
-    },
-    dispose() {
-      disposed = true;
-      hosts.clear();
-      for (const serverId of feeds.keys()) drop(serverId);
-    },
+    setHosts: observer.setHosts.bind(observer),
+    sync: observer.sync.bind(observer),
+    agentTitle: observer.agentTitle.bind(observer),
+    dispose: observer.dispose.bind(observer),
   };
 }

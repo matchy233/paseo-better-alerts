@@ -70,50 +70,58 @@ function presentation(card: AlertCard, theme: AlertThemeColors, settings: AlertS
   };
 }
 
-export function createAlertsRuntime(deps: AlertsRuntimeDeps): AlertsRuntime {
-  let disposed = false;
-  let sequence = 0;
-  let session: ClickSession | null = null;
-  let preparation: Promise<FloatingFailure | null> | undefined;
-  const observer = createHostObserver({ resolveApi: deps.resolveApi, onAttention: deliver });
-  const timer = setInterval(observer.sync, 5000);
-  void prewarm();
+class Runtime {
+  private disposed = false;
+  private sequence = 0;
+  private session: ClickSession | null = null;
+  private preparation: Promise<FloatingFailure | null> | undefined;
+  private readonly observer: ReturnType<typeof createHostObserver>;
+  private readonly timer: ReturnType<typeof setInterval>;
 
-  function releaseStream(): void {
-    const stream = session?.stream;
-    session = null;
+  constructor(private readonly deps: AlertsRuntimeDeps) {
+    this.observer = createHostObserver({ resolveApi: deps.resolveApi, onAttention: (host, event) => this.deliver(host, event) });
+    this.timer = setInterval(this.observer.sync, 5000);
+    void this.prewarm();
+  }
+
+  private releaseStream(): void {
+    const stream = this.session?.stream;
+    this.session = null;
     stream?.release();
   }
 
-  async function openClickSession(): Promise<ClickSession | null> {
+  private async openClickSession(): Promise<ClickSession | null> {
     const opening: ClickSession = { claimed: false };
-    session = opening;
+    this.session = opening;
     try {
-      opening.stream = deps.openClickStream(
+      opening.stream = this.deps.openClickStream(
         ({ target }) => {
-          if (session === opening && target) deps.openTarget(target);
+          if (this.session === opening && target) this.deps.openTarget(target);
         },
         () => {
-          if (session === opening) session = null;
+          if (this.session === opening) this.session = null;
         },
       );
       await opening.stream.ready;
     } catch {
-      if (session === opening) releaseStream();
+      if (this.session === opening) this.releaseStream();
     }
-    return session === opening ? opening : null;
+    return this.session === opening ? opening : null;
   }
 
-  async function prepare(): Promise<FloatingFailure | null> {
-    if (disposed) return "helper-failed";
-    const current = session ?? await openClickSession();
-    if (disposed) return "helper-failed";
-    if (!current || session !== current) return "no-click-stream";
-    if (current.claimed) return null;
+  private async prepare(): Promise<FloatingFailure | null> {
+    if (this.disposed) return "helper-failed";
+    const current = this.session ?? await this.openClickSession();
+    if (this.disposed) return "helper-failed";
+    if (!current || this.session !== current) return "no-click-stream";
+    return current.claimed ? null : this.claim(current);
+  }
+
+  private async claim(current: ClickSession): Promise<FloatingFailure | null> {
     try {
-      const result = await deps.claimWindow();
-      if (disposed) return "helper-failed";
-      if (session !== current) return "no-click-stream";
+      const result = await this.deps.claimWindow();
+      if (this.disposed) return "helper-failed";
+      if (this.session !== current) return "no-click-stream";
       current.claimed = result.claimed;
       return result.claimed ? null : result.reason ?? "helper-failed";
     } catch {
@@ -121,50 +129,50 @@ export function createAlertsRuntime(deps: AlertsRuntimeDeps): AlertsRuntime {
     }
   }
 
-  function prepareFloating(): Promise<FloatingFailure | null> {
-    preparation ??= prepare().finally(() => { preparation = undefined; });
-    return preparation;
+  private prepareFloating(): Promise<FloatingFailure | null> {
+    this.preparation ??= this.prepare().finally(() => { this.preparation = undefined; });
+    return this.preparation;
   }
 
-  async function prewarm(): Promise<void> {
+  private async prewarm(): Promise<void> {
     try {
-      if (deps.desktopPlatform() !== "win32") return;
-      const settings = await deps.readSettings();
-      if (!disposed && settings?.floatingEnabled) await prepareFloating();
+      if (this.deps.desktopPlatform() !== "win32") return;
+      const settings = await this.deps.readSettings();
+      if (!this.disposed && settings?.floatingEnabled) await this.prepareFloating();
     } catch {}
   }
 
-  function resetAfterFailure(reason: FloatingFailure, attempted: ClickSession | null): void {
-    if (!attempted || session !== attempted) return;
+  private resetAfterFailure(reason: FloatingFailure, attempted: ClickSession): void {
+    if (this.session !== attempted) return;
     if (reason === "no-window") attempted.claimed = false;
-    if (reason === "no-click-stream") releaseStream();
+    if (reason === "no-click-stream") this.releaseStream();
   }
 
-  async function showFloating(request: Omit<ShowFloatingInput, "clientId">): Promise<FloatingFailure | null> {
-    const failure = await prepareFloating();
-    if (disposed) return "helper-failed";
+  private async showFloating(request: Omit<ShowFloatingInput, "clientId">): Promise<FloatingFailure | null> {
+    const failure = await this.prepareFloating();
+    if (this.disposed) return "helper-failed";
     if (failure) return failure;
-    const attempted = session;
+    const attempted = this.session;
     if (!attempted?.claimed) return "no-click-stream";
     try {
-      const result = await deps.showFloating({ ...request, clientId: deps.clientId });
-      if (disposed) return "helper-failed";
+      const result = await this.deps.showFloating({ ...request, clientId: this.deps.clientId });
+      if (this.disposed) return "helper-failed";
       if (result.shown) return null;
       const reason = result.reason ?? "helper-failed";
-      resetAfterFailure(reason, attempted);
+      this.resetAfterFailure(reason, attempted);
       return reason;
     } catch {
       return "helper-failed";
     }
   }
 
-  function showToast(request: Omit<ToastCardRequest, "onPress">): boolean {
-    if (disposed) return false;
+  private showToast(request: Omit<ToastCardRequest, "onPress">): boolean {
+    if (this.disposed) return false;
     try {
-      return deps.showToast({
+      return this.deps.showToast({
         ...request,
-        onPress() {
-          if (!disposed && request.card.target) deps.openTarget(request.card.target);
+        onPress: () => {
+          if (!this.disposed && request.card.target) this.deps.openTarget(request.card.target);
         },
       });
     } catch {
@@ -172,88 +180,105 @@ export function createAlertsRuntime(deps: AlertsRuntimeDeps): AlertsRuntime {
     }
   }
 
-  async function tryPlay(input: { base64: string; mimeType: string }): Promise<string | null> {
+  private async tryPlay(input: { base64: string; mimeType: string }): Promise<string | null> {
     try {
-      await deps.playAudio(input);
+      await this.deps.playAudio(input);
       return null;
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
     }
   }
 
-  async function loadSound(path: string): Promise<LoadSoundResult> {
+  private async loadSound(path: string): Promise<LoadSoundResult> {
     try {
-      return await deps.loadSound(path);
+      return await this.deps.loadSound(path);
     } catch {
       return { ok: false, error: "read-failed" };
     }
   }
 
-  async function playSound(kind: AlertKind, path: string): Promise<SoundOutcome> {
+  async testSound(kind: AlertKind, path: string): Promise<SoundOutcome> {
     const outcome: SoundOutcome = { played: "none", fileError: null, playerError: null };
-    if (disposed) return outcome;
+    if (this.disposed) return outcome;
     if (path) {
-      const file = await loadSound(path);
-      if (disposed) return outcome;
+      const file = await this.loadSound(path);
+      if (this.disposed) return outcome;
       if (file.ok) {
         const { base64, mimeType } = file;
-        outcome.playerError = await tryPlay({ base64, mimeType });
-        if (disposed) return outcome;
+        outcome.playerError = await this.tryPlay({ base64, mimeType });
+        if (this.disposed) return outcome;
         if (outcome.playerError === null) return { ...outcome, played: "custom" };
       } else {
         outcome.fileError = file.error;
       }
     }
-    const builtinError = await tryPlay({ base64: chimeBase64(kind), mimeType: "audio/wav" });
-    if (!disposed && builtinError === null) outcome.played = "builtin";
+    const builtinError = await this.tryPlay({ base64: chimeBase64(kind), mimeType: "audio/wav" });
+    if (!this.disposed && builtinError === null) outcome.played = "builtin";
     outcome.playerError ??= builtinError;
     return outcome;
   }
 
-  async function deliver(host: HostSummary, event: AttentionEvent): Promise<void> {
+  private async deliver(host: HostSummary, event: AttentionEvent): Promise<void> {
     try {
-      const settings = await deps.readSettings();
-      if (disposed || !settings) return;
+      const settings = await this.deps.readSettings();
+      if (this.disposed || !settings) return;
       const kind = KIND_BY_REASON[event.reason];
       const plan = planAlert(settings, kind, {
-        windowFocused: deps.isWindowFocused(),
-        agentFocused: deps.isAgentFocused(attentionTarget(event, host.serverId)),
-        floatingReady: deps.desktopPlatform() === "win32",
+        windowFocused: this.deps.isWindowFocused(),
+        agentFocused: this.deps.isAgentFocused(attentionTarget(event, host.serverId)),
+        floatingReady: this.deps.desktopPlatform() === "win32",
       });
-      if (plan.sound) void playSound(kind, settings.events[kind].soundPath).catch(() => {});
+      if (plan.sound) void this.testSound(kind, settings.events[kind].soundPath).catch(() => {});
       if (plan.visual === "none") return;
 
-      const theme = deps.theme();
-      if (!theme) return;
-      const agentTitle = await observer.agentTitle(host.serverId, event.agentId);
-      if (disposed) return;
-      const request = presentation(describeAlert({ event, host, agentTitle, sequence: ++sequence }), theme, settings);
-      if (plan.visual === "floating" && await showFloating(request) === null) return;
-      if (!disposed) showToast(request);
+      await this.deliverCard(host, event, settings, plan.visual);
     } catch {}
   }
 
+  private async deliverCard(host: HostSummary, event: AttentionEvent, settings: AlertSettings, surface: "toast" | "floating"): Promise<void> {
+    const theme = this.deps.theme();
+    if (!theme) return;
+    const agentTitle = await this.observer.agentTitle(host.serverId, event.agentId);
+    if (this.disposed) return;
+    const request = presentation(describeAlert({ event, host, agentTitle, sequence: ++this.sequence }), theme, settings);
+    if (surface === "floating" && await this.showFloating(request) === null) return;
+    this.showToast(request);
+  }
+
+  setHosts(hosts: readonly HostSummary[]): void {
+    this.observer.setHosts(hosts);
+  }
+
+  testToast(): TestOutcome {
+    const theme = this.deps.theme();
+    if (!theme) return { ok: false, reason: "no-theme" };
+    const request = presentation(sampleCard("completion", ++this.sequence), theme, SAMPLE_SETTINGS);
+    return this.showToast(request) ? { ok: true } : { ok: false, reason: "no-toast-surface" };
+  }
+
+  async testFloating(): Promise<TestOutcome> {
+    if (this.deps.desktopPlatform() !== "win32") return { ok: false, reason: "not-desktop" };
+    const theme = this.deps.theme();
+    if (!theme) return { ok: false, reason: "no-theme" };
+    const reason = await this.showFloating(presentation(sampleCard("completion", ++this.sequence), theme, SAMPLE_SETTINGS));
+    return reason ? { ok: false, reason } : { ok: true };
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    clearInterval(this.timer);
+    this.observer.dispose();
+    this.releaseStream();
+  }
+}
+
+export function createAlertsRuntime(deps: AlertsRuntimeDeps): AlertsRuntime {
+  const runtime = new Runtime(deps);
   return {
-    setHosts: observer.setHosts,
-    testSound: playSound,
-    testToast() {
-      const theme = deps.theme();
-      if (!theme) return { ok: false, reason: "no-theme" };
-      const request = presentation(sampleCard("completion", ++sequence), theme, SAMPLE_SETTINGS);
-      return showToast(request) ? { ok: true } : { ok: false, reason: "no-toast-surface" };
-    },
-    async testFloating() {
-      if (deps.desktopPlatform() !== "win32") return { ok: false, reason: "not-desktop" };
-      const theme = deps.theme();
-      if (!theme) return { ok: false, reason: "no-theme" };
-      const reason = await showFloating(presentation(sampleCard("completion", ++sequence), theme, SAMPLE_SETTINGS));
-      return reason ? { ok: false, reason } : { ok: true };
-    },
-    dispose() {
-      disposed = true;
-      clearInterval(timer);
-      observer.dispose();
-      releaseStream();
-    },
+    setHosts: runtime.setHosts.bind(runtime),
+    testSound: runtime.testSound.bind(runtime),
+    testToast: runtime.testToast.bind(runtime),
+    testFloating: runtime.testFloating.bind(runtime),
+    dispose: runtime.dispose.bind(runtime),
   };
 }
