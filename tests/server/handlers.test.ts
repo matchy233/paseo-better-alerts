@@ -1,0 +1,117 @@
+import { EventEmitter } from "node:events";
+import { expect, it, vi } from "vitest";
+import { createAlertHandlers } from "../../server/handlers";
+import type { FloatingDriver, HelperCard } from "../../server/floating/driver";
+import type { ShowFloatingInput } from "../../shared/contracts";
+
+const input: ShowFloatingInput = {
+  clientId: "first",
+  card: { id: "same", kind: "error", badge: "Error", title: "Failed", body: "", hostLabel: "", target: { hostId: "host", agentId: "agent", workspaceId: null } },
+  theme: { surface: "#222222", border: "#333333", foreground: "#eeeeee", foregroundMuted: "#aaaaaa", accent: "#aa5555" },
+  corner: "bottom-right",
+  durationMs: 6000,
+  maxCards: 4,
+};
+
+function fixture(supported = true) {
+  const events = new EventEmitter();
+  const driver = {
+    supported,
+    capture: vi.fn<FloatingDriver["capture"]>().mockResolvedValue({ ok: true, hwnd: "123" }),
+    show: vi.fn<FloatingDriver["show"]>().mockResolvedValue(true),
+    dismiss: vi.fn(),
+    onClick: (listener: (key: string) => void) => listen("click", listener),
+    onDismiss: (listener: (key: string) => void) => listen("dismiss", listener),
+    onExit: (listener: () => void) => listen("exit", listener),
+    dispose: async () => {},
+  } satisfies FloatingDriver;
+  function listen(name: string, handle: (...args: string[]) => void) {
+    events.on(name, handle);
+    return () => { events.off(name, handle); };
+  }
+  const handlers = createAlertHandlers(driver);
+  const claim = (clientId = input.clientId) => handlers.claim({ clientId, token: "test-token" });
+  function subscribe(clientId = input.clientId) {
+    const controller = new AbortController();
+    const push = vi.fn().mockResolvedValue(undefined);
+    handlers.subscribe({ clientId }, { push, signal: controller.signal });
+    return { controller, push };
+  }
+  return { driver, events, handlers, claim, subscribe };
+}
+
+it("returns the appropriate reason when a card cannot be shown", async () => {
+  const unsupported = fixture(false);
+  expect(await unsupported.claim()).toEqual({ claimed: false, reason: "unsupported-platform" });
+  expect(await unsupported.handlers.show(input)).toEqual({ shown: false, reason: "unsupported-platform" });
+  const { driver, handlers, claim, subscribe } = fixture();
+  expect(await handlers.show(input)).toEqual({ shown: false, reason: "no-click-stream" });
+  subscribe();
+  expect(await handlers.show(input)).toEqual({ shown: false, reason: "no-window" });
+  driver.capture.mockResolvedValueOnce({ ok: false, reason: "helper-failed" });
+  expect(await claim()).toEqual({ claimed: false, reason: "helper-failed" });
+  expect(await claim()).toEqual({ claimed: true });
+  expect(await handlers.show({ ...input, theme: { ...input.theme, accent: "red" } })).toEqual({ shown: false, reason: "invalid-theme" });
+  driver.show.mockResolvedValueOnce(false);
+  expect(await handlers.show(input)).toEqual({ shown: false, reason: "helper-failed" });
+});
+
+it("shows with the claimed handle and isolates routes for clients sharing a card id", async () => {
+  const { driver, events, handlers, claim, subscribe } = fixture();
+  const first = subscribe();
+  const second = subscribe("second");
+  await claim();
+  driver.capture.mockResolvedValueOnce({ ok: true, hwnd: "789" });
+  await claim("second");
+  driver.show.mockImplementationOnce(async (card) => {
+    events.emit("click", card.key);
+    return true;
+  });
+  expect(await handlers.show(input)).toEqual({ shown: true });
+  expect(await handlers.show({ ...input, clientId: "second" })).toEqual({ shown: true });
+  const [a, b] = driver.show.mock.calls.map(([card]) => card);
+  expect(a).toMatchObject({ activate: "123", colors: { surface: "#FF222222" } });
+  expect(b.activate).toBe("789");
+  expect(a.key).not.toBe(b.key);
+  events.emit("click", b.key);
+  const click = { cardId: input.card.id, target: input.card.target };
+  expect(first.push.mock.calls).toEqual([[click]]);
+  expect(second.push.mock.calls).toEqual([[click]]);
+});
+
+it("drops routes on failed show, dismissal, and helper exit without dropping the handle", async () => {
+  const { driver, events, handlers, claim, subscribe } = fixture();
+  const sub = subscribe();
+  await claim();
+  driver.show.mockResolvedValueOnce(false);
+  await handlers.show(input);
+  const key = (index: number) => driver.show.mock.calls[index][0].key;
+  events.emit("click", key(0));
+  await handlers.show(input);
+  events.emit("dismiss", key(1));
+  events.emit("click", key(1));
+  await handlers.show(input);
+  events.emit("exit");
+  events.emit("click", key(2));
+  expect(sub.push).not.toHaveBeenCalled();
+  expect(await handlers.show(input)).toEqual({ shown: true });
+  expect(driver.show.mock.calls[3][0].activate).toBe("123");
+});
+
+it("dismisses outstanding routes on abort, including a still-pending show", async () => {
+  const { driver, events, handlers, claim, subscribe } = fixture();
+  const sub = subscribe();
+  await claim();
+  await handlers.show(input);
+  let resolve!: (shown: boolean) => void;
+  driver.show.mockImplementationOnce((_card: HelperCard) => new Promise((done) => { resolve = done; }));
+  const pending = handlers.show(input);
+  sub.controller.abort();
+  const keys = driver.show.mock.calls.map(([card]) => card.key);
+  expect(driver.dismiss.mock.calls).toEqual(keys.map((key) => [key]));
+  for (const key of keys) events.emit("click", key);
+  resolve(true);
+  expect(await pending).toEqual({ shown: false, reason: "helper-failed" });
+  expect(sub.push).not.toHaveBeenCalled();
+  expect(await handlers.show(input)).toEqual({ shown: false, reason: "no-click-stream" });
+});
