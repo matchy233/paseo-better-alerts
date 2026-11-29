@@ -1,19 +1,23 @@
-import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
-import { SidebarRow } from "@getpaseo/plugin/client/ui";
-import { GreetingScreen } from "./client/greeting";
-
-function GreetingItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
-  return (
-    <SidebarRow
-      icon="MessageCircle"
-      active={currentScreen?.screenId === "greeting"}
-      onPress={() => openScreen({ screenId: "greeting" })}
-    />
-  );
-}
+import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { createEffects } from "./client/effects";
+import { createSidebarItem } from "./client/sidebar-item";
+import { clearToastCards } from "./client/web";
+import { createAlertsRuntime } from "./shared/runtime";
+import { SETTINGS_SCREEN_ID } from "./shared/settings";
 
 export default function contribute(client: PluginClientContext) {
-  client.addScreen({ id: "greeting", title: "Greeting", Component: GreetingScreen });
-  client.addSidebarHeaderItem({ id: "greeting", title: "Greeting", Component: GreetingItem });
-  return () => {};
+  const { deps, mounted } = createEffects(client);
+  const runtime = createAlertsRuntime(deps);
+  const removers = [
+    client.addSidebarFooterItem({
+      id: "alerts",
+      title: "Alerts",
+      Component: createSidebarItem({ runtime, mounted, openSettings: () => client.openSettings(SETTINGS_SCREEN_ID) }),
+    }),
+  ];
+  return () => {
+    for (const remove of removers) void remove();
+    runtime.dispose();
+    clearToastCards();
+  };
 }
