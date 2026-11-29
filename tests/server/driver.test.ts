@@ -1,0 +1,156 @@
+import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
+import { dirname } from "node:path";
+import { PassThrough } from "node:stream";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createFloatingDriver, type HelperCard } from "../../server/floating/driver";
+import { createWindowsDriver } from "../../server/floating/windows-driver";
+import type { HelperEvent } from "../../server/floating/protocol";
+
+const card: HelperCard = {
+  key: "a", activate: "1", glyph: "?", badge: "", title: "", body: "", hostLabel: "",
+  colors: { surface: "", border: "", foreground: "", foregroundMuted: "", accent: "" },
+  corner: "bottom-right", durationMs: 6000, maxCards: 4,
+};
+
+function fixture(exitOnKill = true) {
+  const children: ReturnType<typeof child>[] = [];
+  function child(path: string) {
+    const emitter = new EventEmitter();
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const writes: { type: string; key?: string }[] = [];
+    stdin.on("data", (data: Buffer) => writes.push(JSON.parse(data.toString())));
+    return Object.assign(emitter, {
+      path: dirname(path), stdin, stdout, stderr: new PassThrough(), writes,
+      kill: vi.fn(() => { if (exitOnKill) emitter.emit("exit", 1); return true; }),
+      reply: (event: HelperEvent) => stdout.write(JSON.stringify(event) + "\n"),
+    });
+  }
+  const start = vi.fn((path: string) => {
+    const next = child(path);
+    children.push(next);
+    return next;
+  });
+  return { driver: createWindowsDriver(start), start, children };
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+it("does nothing on unsupported platforms", async () => {
+  const driver = createFloatingDriver("linux");
+  expect(driver.supported).toBe(false);
+  expect(await driver.capture("token")).toEqual({ ok: false, reason: "helper-failed" });
+  expect(await driver.show(card)).toBe(false);
+  driver.dismiss(card.key);
+  await driver.dispose();
+});
+
+it("starts once and acknowledges captures, shows, and clicks", async () => {
+  const { driver, start, children } = fixture();
+  const click = vi.fn();
+  driver.onClick(click);
+  const captured = driver.capture("found");
+  const missing = driver.capture("missing");
+  const shown = driver.show(card);
+  const failed = driver.show({ ...card, key: "b" });
+  expect(start).toHaveBeenCalledTimes(1);
+  const [helper] = children;
+  expect(helper.writes).toEqual([]);
+  helper.reply({ type: "ready" });
+  await vi.advanceTimersByTimeAsync(0);
+  helper.reply({ type: "captured", token: "found", hwnd: "23" });
+  helper.reply({ type: "captured", token: "missing", hwnd: null });
+  helper.reply({ type: "shown", key: "a" });
+  helper.reply({ type: "failed", key: "b", message: "failed" });
+  helper.reply({ type: "clicked", key: "a", activated: true });
+  expect(await captured).toEqual({ ok: true, hwnd: "23" });
+  expect(await missing).toEqual({ ok: false, reason: "no-window" });
+  expect(await shown).toBe(true);
+  expect(await failed).toBe(false);
+  expect(click).toHaveBeenCalledWith("a");
+  helper.emit("exit", 0);
+});
+
+it("dismisses a show when its acknowledgement times out", async () => {
+  const { driver, children } = fixture();
+  const shown = driver.show(card);
+  const [helper] = children;
+  helper.reply({ type: "ready" });
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(await shown).toBe(false);
+  expect(helper.writes.map(({ type }) => type)).toEqual(["show", "dismiss"]);
+  helper.emit("exit", 0);
+});
+
+it("cancels one queued key and leaves other queued shows alone", async () => {
+  const { driver, start, children } = fixture();
+  driver.dismiss("stopped");
+  expect(start).not.toHaveBeenCalled();
+  const cancelled = driver.show(card);
+  const kept = driver.show({ ...card, key: "b" });
+  driver.dismiss("a");
+  const [helper] = children;
+  helper.reply({ type: "ready" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(helper.writes.map(({ key }) => key)).toEqual(["b"]);
+  helper.reply({ type: "shown", key: "b" });
+  expect(await cancelled).toBe(false);
+  expect(await kept).toBe(true);
+  helper.emit("exit", 0);
+});
+
+it.each(["error", "exit", "timeout"])("retries after startup %s and removes the directory", async (cause) => {
+  const { driver, start, children } = fixture();
+  const pending = driver.capture("token");
+  const [first] = children;
+  if (cause === "error") first.emit("error", new Error("spawn"));
+  if (cause === "exit") first.emit("exit", 1);
+  if (cause === "timeout") await vi.advanceTimersByTimeAsync(20000);
+  expect(await pending).toEqual({ ok: false, reason: "helper-failed" });
+  expect(first.kill).toHaveBeenCalled();
+  expect(existsSync(first.path)).toBe(false);
+  const next = driver.show(card);
+  expect(start).toHaveBeenCalledTimes(2);
+  await driver.dispose();
+  expect(await next).toBe(false);
+  expect(children[1].kill).toHaveBeenCalled();
+  expect(existsSync(children[1].path)).toBe(false);
+  expect(await driver.show(card)).toBe(false);
+  expect(start).toHaveBeenCalledTimes(2);
+});
+
+it("fails waiting calls and notifies listeners on ready exit", async () => {
+  const { driver, children } = fixture();
+  const exited = vi.fn();
+  driver.onExit(exited);
+  const pending = driver.capture("token");
+  children[0].reply({ type: "ready" });
+  await vi.advanceTimersByTimeAsync(0);
+  children[0].emit("exit", 1);
+  expect(await pending).toEqual({ ok: false, reason: "helper-failed" });
+  expect(exited).toHaveBeenCalledOnce();
+  const next = driver.show(card);
+  expect(children).toHaveLength(2);
+  await driver.dispose();
+  expect(await next).toBe(false);
+});
+
+it("ends stdin and forces a ready child to stop even when no exit event comes", async () => {
+  const { driver, children } = fixture(false);
+  const pending = driver.show(card);
+  const [helper] = children;
+  helper.reply({ type: "ready" });
+  await vi.advanceTimersByTimeAsync(0);
+  const done = driver.dispose();
+  expect(await pending).toBe(false);
+  expect(helper.stdin.writableEnded).toBe(true);
+  expect(helper.writes.at(-1)).toEqual({ type: "shutdown" });
+  await vi.advanceTimersByTimeAsync(799);
+  expect(helper.kill).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(301);
+  expect(helper.kill).toHaveBeenCalledOnce();
+  await done;
+  expect(existsSync(helper.path)).toBe(false);
+});
