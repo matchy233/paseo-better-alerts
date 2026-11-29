@@ -1,4 +1,5 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { addAlertCommands } from "./client/commands";
 import { createEffects } from "./client/effects";
 import { createJumpScreen } from "./client/jump-screen";
 import { createSettingsScreen } from "./client/settings-screen";
@@ -23,6 +24,7 @@ export default function contribute(client: PluginClientContext) {
       title: "Alerts",
       Component: createSidebarItem({ runtime, mounted, openSettings: () => client.openSettings(SETTINGS_SCREEN_ID) }),
     }),
+    ...addAlertCommands({ client, runtime, mounted }),
   ];
   return () => {
     for (const remove of removers) void remove();
