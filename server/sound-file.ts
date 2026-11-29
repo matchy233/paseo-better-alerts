@@ -19,9 +19,9 @@ function mimeFor(path: string): MimeType | undefined {
 
 function validHeader(bytes: Buffer, mimeType: MimeType): boolean {
   if (mimeType === "audio/wav") {
-    return bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WAVE";
+    return bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WAVE";
   }
-  return bytes.toString("ascii", 0, 3) === "ID3" || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0);
+  return bytes.toString("latin1", 0, 3) === "ID3" || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0);
 }
 
 async function readBounded(file: FileHandle): Promise<Buffer> {

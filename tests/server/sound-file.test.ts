@@ -78,3 +78,14 @@ it("caches unchanged bytes, re-reads changed files, and evicts the oldest path",
   await load(oldest);
   expect(read).toHaveBeenCalledWith(oldest);
 });
+
+it.each([["wav", wav], ["mp3", Buffer.from("ID3")]] as const)(
+  "requires exact ASCII marker bytes in a %s header",
+  async (extension, original) => {
+    const bytes = Buffer.from(original);
+    bytes[0] |= 0x80;
+    const path = join(directory, "invalid." + extension);
+    await writeFile(path, bytes);
+    expect(await createSoundLoader()(path)).toEqual({ ok: false, error: "invalid-audio" });
+  },
+);
