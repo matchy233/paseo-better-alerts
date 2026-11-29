@@ -145,7 +145,10 @@ function TestCard({ runtime }: { runtime: AlertsRuntime }) {
           label="Test in-app alert"
           hint={toastResult || "Shows a sample card inside Paseo."}
           actionLabel="Test"
-          onPress={() => setToastResult(describeTest(runtime.testToast()))}
+          onPress={() => {
+            setToastResult("Showing…");
+            void runtime.testToast().then((outcome) => setToastResult(describeTest(outcome)));
+          }}
         />
         <SettingsAction
           label="Test floating alert"
