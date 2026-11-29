@@ -51,7 +51,7 @@ export type TestOutcome =
 export interface AlertsRuntime {
   setHosts(hosts: readonly HostSummary[]): void;
   testSound(kind: AlertKind, soundPath: string): Promise<SoundOutcome>;
-  testToast(): TestOutcome;
+  testToast(): Promise<TestOutcome>;
   testFloating(): Promise<TestOutcome>;
   dispose(): void;
 }
@@ -249,10 +249,20 @@ class Runtime {
     this.observer.setHosts(hosts);
   }
 
-  testToast(): TestOutcome {
+  private async sampleSettings(): Promise<AlertSettings> {
+    try {
+      return await this.deps.readSettings() ?? SAMPLE_SETTINGS;
+    } catch {
+      return SAMPLE_SETTINGS;
+    }
+  }
+
+  async testToast(): Promise<TestOutcome> {
     const theme = this.deps.theme();
     if (!theme) return { ok: false, reason: "no-theme" };
-    const request = presentation(sampleCard("completion", ++this.sequence), theme, SAMPLE_SETTINGS);
+    const settings = await this.sampleSettings();
+    if (this.disposed) return { ok: false, reason: "no-toast-surface" };
+    const request = presentation(sampleCard("completion", ++this.sequence), theme, settings);
     return this.showToast(request) ? { ok: true } : { ok: false, reason: "no-toast-surface" };
   }
 
@@ -260,7 +270,9 @@ class Runtime {
     if (this.deps.desktopPlatform() !== "win32") return { ok: false, reason: "not-desktop" };
     const theme = this.deps.theme();
     if (!theme) return { ok: false, reason: "no-theme" };
-    const reason = await this.showFloating(presentation(sampleCard("completion", ++this.sequence), theme, SAMPLE_SETTINGS));
+    const settings = await this.sampleSettings();
+    if (this.disposed) return { ok: false, reason: "helper-failed" };
+    const reason = await this.showFloating(presentation(sampleCard("completion", ++this.sequence), theme, settings));
     return reason ? { ok: false, reason } : { ok: true };
   }
 

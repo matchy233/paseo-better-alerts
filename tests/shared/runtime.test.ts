@@ -98,7 +98,7 @@ it("opens a toast target only while its runtime is active", async () => {
   await alert();
   const [delivered] = deps.showToast.mock.calls[0];
   delivered.onPress();
-  expect(runtime.testToast()).toEqual({ ok: true });
+  expect(await runtime.testToast()).toEqual({ ok: true });
   deps.showToast.mock.calls[1][0].onPress();
   runtime.dispose();
   delivered.onPress();
@@ -284,15 +284,55 @@ it("reports test toast and floating failures with their reason", async () => {
   expect(await runtime.testFloating()).toEqual({ ok: false, reason: "not-desktop" });
   deps.desktopPlatform.mockReturnValue("win32");
   deps.theme.mockReturnValue(null);
-  expect(runtime.testToast()).toEqual({ ok: false, reason: "no-theme" });
+  expect(await runtime.testToast()).toEqual({ ok: false, reason: "no-theme" });
   expect(await runtime.testFloating()).toEqual({ ok: false, reason: "no-theme" });
   deps.theme.mockReturnValue(theme);
   deps.showToast.mockReturnValueOnce(false);
-  expect(runtime.testToast()).toEqual({ ok: false, reason: "no-toast-surface" });
-  expect(runtime.testToast()).toEqual({ ok: true });
+  expect(await runtime.testToast()).toEqual({ ok: false, reason: "no-toast-surface" });
+  expect(await runtime.testToast()).toEqual({ ok: true });
   const reason: FloatingFailure = "helper-failed";
   deps.claimWindow.mockResolvedValueOnce({ claimed: false, reason });
   expect(await runtime.testFloating()).toEqual({ ok: false, reason });
   deps.showFloating.mockResolvedValueOnce({ shown: false });
   expect(await runtime.testFloating()).toEqual({ ok: false, reason: "helper-failed" });
+});
+
+it("builds test cards from the stored settings", async () => {
+  const { deps, start } = fixture();
+  deps.desktopPlatform.mockReturnValue("win32");
+  deps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ floatingCorner: "top-right", autoDismissSeconds: 30, maxStackedCards: 1 }));
+  const runtime = start();
+  await runtime.testToast();
+  await runtime.testFloating();
+  expect(deps.showToast.mock.calls[0][0]).toMatchObject({ corner: "top-right", durationMs: 30000, maxCards: 1 });
+  expect(deps.showFloating.mock.calls[0][0]).toMatchObject({ corner: "top-right", durationMs: 30000, maxCards: 1 });
+});
+
+it.each([null, "throws"])("falls back to default presentation when settings are unreadable (%s)", async (mode) => {
+  const { deps, start } = fixture();
+  deps.desktopPlatform.mockReturnValue("win32");
+  if (mode) deps.readSettings.mockRejectedValue(new Error("read")); else deps.readSettings.mockResolvedValue(null);
+  const runtime = start();
+  const defaults = AlertSettingsSchema.parse({});
+  const expected = { corner: defaults.floatingCorner, durationMs: defaults.autoDismissSeconds * 1000, maxCards: defaults.maxStackedCards };
+  expect(await runtime.testToast()).toEqual({ ok: true });
+  expect(await runtime.testFloating()).toEqual({ ok: true });
+  expect(deps.showToast.mock.calls[0][0]).toMatchObject(expected);
+  expect(deps.showFloating.mock.calls[0][0]).toMatchObject(expected);
+});
+
+it("shows no test card when disposed while reading settings", async () => {
+  const { deps, start } = fixture();
+  deps.desktopPlatform.mockReturnValue("win32");
+  const runtime = start();
+  const read = deferred<ReturnType<typeof AlertSettingsSchema.parse>>();
+  deps.readSettings.mockReturnValue(read.promise);
+  const toast = runtime.testToast();
+  const floating = runtime.testFloating();
+  runtime.dispose();
+  read.resolve(AlertSettingsSchema.parse({}));
+  expect(await toast).toEqual({ ok: false, reason: "no-toast-surface" });
+  expect(await floating).toEqual({ ok: false, reason: "helper-failed" });
+  expect(deps.showToast).not.toHaveBeenCalled();
+  expect(deps.showFloating).not.toHaveBeenCalled();
 });
