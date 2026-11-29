@@ -1,7 +1,8 @@
-import { useHosts, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
+import { useHosts, useSettings, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { SidebarRow, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, type ComponentType } from "react";
 import type { AlertsRuntime } from "../shared/runtime";
+import { alertSettings } from "../shared/settings";
 import type { MountedState } from "./effects";
 
 export function useMountedState(mounted: MountedState, props: { theme: MountedState["theme"]; hostId: string }) {
@@ -22,10 +23,12 @@ export function createSidebarItem(input: {
   const { runtime, mounted, openSettings } = input;
   return function AlertsSidebarItem({ theme, host }: PluginSidebarItemProps) {
     const hosts = useHosts();
+    const settings = useSettings(alertSettings);
+    const muted = settings.status === "ready" && settings.values.muted;
     useMountedState(mounted, { theme: theme.colors, hostId: host.id });
     useEffect(() => {
       runtime.setHosts(hosts);
     }, [hosts]);
-    return <SidebarRow icon="Bell" label="Alerts" onPress={openSettings} />;
+    return <SidebarRow icon={muted ? "BellOff" : "Bell"} label="Alerts" onPress={openSettings} />;
   };
 }
