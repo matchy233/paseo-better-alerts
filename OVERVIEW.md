@@ -1,29 +1,27 @@
-<!--
-OVERVIEW.md is required to list your plugin in the registry. Keep it beside
-paseo-plugin.json in your repository at the pinned commit and in your npm package.
-Replace this comment with useful facts before publishing.
+# Better alerts
 
-This overview is for people choosing a plugin in Paseo, on the plugin page under
-its install command. README assumes a GitHub audience and includes technical
-details, installation instructions, and badges. Long, AI-generated READMEs leave
-people reading past that material to understand what the plugin does.
+Better alerts plays a chime and shows a card when a turn finishes, needs input, or fails on any connected Paseo host. The card shows the agent, the host, and a short message preview. Click the card to open the agent.
 
-Write these parts in order, including only what helps someone decide to install:
+When Paseo is focused, the card appears in the app. In Paseo Desktop on Windows, an alert can appear as a floating card while the window is in the background or minimized. Clicking it brings Paseo forward and opens the agent. If Windows declines to bring the window forward, the taskbar button flashes and the agent still opens. In a browser, alerts received in a background tab stay visible when you return.
 
-1. Describe what your plugin is and does in plain terms first.
-2. Explain how it works only when it is not obvious.
-3. Explain setup when needed: settings, accounts, tokens, providers, tools, or
-   other plugins. Include applicable daemon version and operating system
-   requirements. Setup guidance is allowed; installation instructions are not.
-4. Explain capabilities and settings worth understanding, what each option does,
-   what the plugin reads or sends and where, permissions, and known limits.
+## Requirements
 
-Length follows complexity; a theme needs one paragraph. Choose headings only
-when they help. Use sentence case and plain factual language, with no em dashes.
-Omit installation commands, badges, changelog, contributing or license sections,
-marketing, and unsupported claims. Avoid implementation filler such as empty
-cleanup functions, theme-token field lists, or lists of absent features.
+Use Paseo 0.18.0 or later on every connected host. Install Better alerts on one host. To use floating cards, choose the daemon running on the same Windows machine as Paseo Desktop. A client on another machine gets in-app toasts. A second installation on another host produces a second set of alerts.
 
-To translate the overview, add a whole copy beside this file named for the
-language, such as OVERVIEW.zh-CN.md. Readers in that language see it instead.
--->
+## Settings
+
+Open **Better alerts** in Paseo settings. Choose whether to use sound, cards, both, or neither. You can enable each event separately and use its built-in chime or provide an absolute path to a WAV or MP3 file on the plugin host. Sound files can be up to 1 MiB. When a custom sound cannot load or play, Better alerts tries the built-in chime.
+
+You can turn floating cards off, choose the top-right or bottom-right corner, set how long cards stay open, and limit how many stack. The focused-agent setting suppresses alerts when the relevant agent already has focus in a focused window on the plugin host.
+
+Use the settings screen to test sounds and both kinds of cards. The Command Center offers **Test floating alert** and **Toggle mute alerts**. Unmuting restores your selected alert mode. If you hear duplicate notifications, turn off Paseo's built-in notifications.
+
+## Data and limits
+
+Agent IDs, titles, and message previews arrive from connected hosts inside Paseo. The daemon running the plugin reads custom sound files and sends their bytes to the client that asked, which can be on another device. The daemon passes card text to a local Windows helper for floating cards. The client briefly puts a random token in the window title so the helper can identify the window. The plugin sends this data only within Paseo and to its local helper.
+
+- Keep the **Alerts** sidebar row enabled. It supplies the list of connected hosts and stays mounted when the sidebar is collapsed. In workspace focus mode, while the plugin host is disconnected, or while the row is hidden in **Settings > Sidebar**, Better alerts continues listening to the hosts it already knows. It discovers new hosts when the row returns. If the row is hidden at app startup, alerts stay inactive until it returns.
+- All clients of the plugin host share its settings. Each open window or device raises its own alerts. Focused-agent suppression applies to agents on the plugin host.
+- In a browser, interact with the page once before it can play sounds. Pressing **Test sound** counts.
+- Paseo sends one alert for the first pending permission request. Further requests while one is still pending leave that alert unchanged.
+- On iOS and Android, in-app alerts are plain text and do not open the agent when tapped.
