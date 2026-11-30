@@ -1,12 +1,11 @@
 import { getPaseoClient, type PluginClientContext } from "@getpaseo/plugin/client";
 import type { ToastApi } from "@getpaseo/plugin/client/ui";
 import { settingsRpc } from "@getpaseo/plugin";
-import { Platform } from "react-native";
 import type { AlertTarget, AlertThemeColors } from "../shared/alerts";
 import { claimWindowRpc, floatingClicksSubscription, loadSoundRpc, showFloatingRpc } from "../shared/contracts";
 import { sameComposer } from "../shared/routing";
-import type { AlertsRuntimeDeps, ToastCardRequest } from "../shared/runtime";
-import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID, type AlertKind } from "../shared/settings";
+import type { AlertsRuntimeDeps } from "../shared/runtime";
+import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
 import { desktopPlatform, isWindowFocused, markWindowTitle, showToastCard } from "./web";
 
@@ -16,23 +15,8 @@ export interface MountedState {
   toast: ToastApi | null;
 }
 
-const NATIVE_VARIANT = { completion: "success", needsInput: "warning", error: "error" } as const satisfies Record<
-  AlertKind,
-  string
->;
-
 const randomId = (prefix: string) =>
   `${prefix}${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
-
-function showNativeToast(toast: ToastApi | null, request: ToastCardRequest): boolean {
-  if (!toast) return false;
-  const { card } = request;
-  toast.show(`${card.badge}: ${card.title}. ${card.body}`, {
-    variant: NATIVE_VARIANT[card.kind],
-    durationMs: request.durationMs,
-  });
-  return true;
-}
 
 export function createEffects(client: PluginClientContext) {
   const mounted: MountedState = { theme: null, hostId: null, toast: null };
@@ -78,8 +62,7 @@ export function createEffects(client: PluginClientContext) {
       target.hostId === mounted.hostId &&
       sameComposer(client.composers({ focused: true }), client.composers({ agentId: target.agentId })),
     theme: () => mounted.theme,
-    showToast: (request) =>
-      Platform.OS === "web" ? showToastCard(request) : showNativeToast(mounted.toast, request),
+    showToast: showToastCard,
     openTarget(target) {
       const jump = () => {
         pendingJump.target = target;
