@@ -45,12 +45,23 @@ const SECONDS_OPTIONS = AUTO_DISMISS_SECONDS_OPTIONS.map((seconds) => ({
 const CARD_COUNT_OPTIONS = MAX_STACKED_CARDS_OPTIONS.map((count) => ({ label: String(count), value: String(count) }));
 
 const KIND_LABEL: Record<AlertKind, string> = {
-  completion: "Completion",
-  needsInput: "Needs input",
-  error: "Error",
+  needsInput: "Agent needs permission",
+  error: "Agent errored",
+  completion: "Agent finished",
   terminalNeedsInput: "Terminal needs input",
   terminalFinished: "Terminal finished",
 };
+
+const KIND_HINT: Record<AlertKind, string> = {
+  needsInput: "Approvals, plans, and questions",
+  error: "When an agent stops with an error",
+  completion: "When an agent completes a turn",
+  terminalNeedsInput: "When a terminal command is waiting for input",
+  terminalFinished: "When a terminal command finishes",
+};
+
+const PASEO_NOTIFICATIONS_TIP =
+  "Paseo's own notifications are separate. To avoid duplicates on this device, open Paseo's Settings > Notifications and turn off Agent needs permission, Agent errored, Agent finished, Terminal needs input and Terminal finished, or turn off Enable notifications. Those switches are saved per device. Better alerts does nothing in the iOS and Android apps, so leave them on in the phone: it keeps Paseo's own notifications.";
 
 const SOUND_ERROR_TEXT: Record<SoundError, string> = {
   "not-absolute": "the path must be absolute",
@@ -104,40 +115,39 @@ function EventCard(props: {
   const currentPath = () => input.current?.getText().trim() ?? event.soundPath;
 
   return (
-    <SettingsSection title={KIND_LABEL[kind]}>
-      <SettingsCard>
-        <SettingsSwitch
-          label={`${KIND_LABEL[kind]} alerts`}
-          value={event.enabled}
-          error={errorFor(`${kind}.enabled`)}
-          onValueChange={(enabled) => setEvent(`${kind}.enabled`, { enabled })}
-        />
-        <SettingsInput
-          key={event.soundPath}
-          ref={input}
-          label="Sound file"
-          hint="Absolute path to a .wav or .mp3 file, up to 1 MB. Leave empty for the built-in chime."
-          placeholder="Built-in chime"
-          initialValue={event.soundPath}
-          onChangeText={() => {}}
-        />
-        <SettingsAction
-          label="Use this sound file"
-          error={errorFor(`${kind}.soundPath`)}
-          actionLabel="Save"
-          onPress={() => setEvent(`${kind}.soundPath`, { soundPath: currentPath() })}
-        />
-        <SettingsAction
-          label="Test sound"
-          hint={result || "Plays the file in the box above, or the built-in chime."}
-          actionLabel="Test sound"
-          onPress={() => {
-            setResult("Playing…");
-            void runtime.testSound(kind, currentPath()).then((outcome) => setResult(describeSound(outcome)));
-          }}
-        />
-      </SettingsCard>
-    </SettingsSection>
+    <SettingsCard>
+      <SettingsSwitch
+        label={KIND_LABEL[kind]}
+        hint={KIND_HINT[kind]}
+        value={event.enabled}
+        error={errorFor(`${kind}.enabled`)}
+        onValueChange={(enabled) => setEvent(`${kind}.enabled`, { enabled })}
+      />
+      <SettingsInput
+        key={event.soundPath}
+        ref={input}
+        label="Sound file"
+        hint="Absolute path to a .wav or .mp3 file, up to 1 MB. Leave empty for the built-in chime."
+        placeholder="Built-in chime"
+        initialValue={event.soundPath}
+        onChangeText={() => {}}
+      />
+      <SettingsAction
+        label="Use this sound file"
+        error={errorFor(`${kind}.soundPath`)}
+        actionLabel="Save"
+        onPress={() => setEvent(`${kind}.soundPath`, { soundPath: currentPath() })}
+      />
+      <SettingsAction
+        label="Test sound"
+        hint={result || "Plays the file in the box above, or the built-in chime."}
+        actionLabel="Test sound"
+        onPress={() => {
+          setResult("Playing…");
+          void runtime.testSound(kind, currentPath()).then((outcome) => setResult(describeSound(outcome)));
+        }}
+      />
+    </SettingsCard>
   );
 }
 
@@ -248,9 +258,11 @@ function ReadyScreen(props: {
         </SettingsCard>
       </SettingsSection>
 
-      {ALERT_KINDS.map((kind) => (
-        <EventCard key={kind} kind={kind} values={values} update={update} errorFor={errorFor} runtime={runtime} />
-      ))}
+      <SettingsSection title="Events">
+        {ALERT_KINDS.map((kind) => (
+          <EventCard key={kind} kind={kind} values={values} update={update} errorFor={errorFor} runtime={runtime} />
+        ))}
+      </SettingsSection>
 
       <TestCard runtime={runtime} />
 
@@ -258,7 +270,7 @@ function ReadyScreen(props: {
         <SettingsCard>
           <SettingsRow
             label="Paseo notifications"
-            hint="Paseo's own OS notifications are separate. Turn them off in Paseo's settings to avoid duplicate Windows toasts."
+            hint={PASEO_NOTIFICATIONS_TIP}
           />
           <SettingsRow
             label="Keep the Alerts row visible"
