@@ -23,11 +23,15 @@ export const ALERT_BADGE: Record<AlertKind, string> = {
   completion: "Completed",
   needsInput: "Needs input",
   error: "Error",
+  terminalNeedsInput: "Terminal needs input",
+  terminalFinished: "Terminal finished",
 };
 export const ALERT_GLYPH: Record<AlertKind, string> = {
   completion: "✓",
   needsInput: "?",
   error: "!",
+  terminalNeedsInput: ">",
+  terminalFinished: "$",
 };
 
 export const FloatingThemeSchema = z.object({
@@ -54,6 +58,8 @@ export function floatingThemeFor(kind: AlertKind, colors: AlertThemeColors): Flo
     completion: colors.statusSuccess,
     needsInput: colors.statusWarning,
     error: colors.statusDanger,
+    terminalNeedsInput: colors.statusWarning,
+    terminalFinished: colors.statusSuccess,
   };
   return {
     surface: colors.surface1,

@@ -28,6 +28,8 @@ const DEFAULT_BODY: Record<AlertKind, string> = {
   completion: "Finished",
   needsInput: "Needs your input",
   error: "Turn failed",
+  terminalNeedsInput: "Waiting for input",
+  terminalFinished: "Command finished",
 };
 
 export function attentionTarget(event: AttentionEvent, hostId: string): AlertTarget {

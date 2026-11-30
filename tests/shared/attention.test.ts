@@ -26,3 +26,10 @@ it("prefers the agent title and keeps just 140 characters of the first preview l
   expect(card("Agent title").title).toBe("Agent title");
   expect(AttentionEventSchema.safeParse({ ...event, reason: "unrecognized" }).success).toBe(false);
 });
+
+it.each([
+  ["terminalNeedsInput", "Terminal needs input", "Waiting for input"],
+  ["terminalFinished", "Terminal finished", "Command finished"],
+] as const)("has a sample card for %s", (kind, badge, body) => {
+  expect(sampleCard(kind, 1)).toMatchObject({ kind, badge, body, target: null });
+});

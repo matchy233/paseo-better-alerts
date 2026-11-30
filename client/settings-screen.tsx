@@ -44,7 +44,13 @@ const SECONDS_OPTIONS = AUTO_DISMISS_SECONDS_OPTIONS.map((seconds) => ({
 }));
 const CARD_COUNT_OPTIONS = MAX_STACKED_CARDS_OPTIONS.map((count) => ({ label: String(count), value: String(count) }));
 
-const KIND_LABEL: Record<AlertKind, string> = { completion: "Completion", needsInput: "Needs input", error: "Error" };
+const KIND_LABEL: Record<AlertKind, string> = {
+  completion: "Completion",
+  needsInput: "Needs input",
+  error: "Error",
+  terminalNeedsInput: "Terminal needs input",
+  terminalFinished: "Terminal finished",
+};
 
 const SOUND_ERROR_TEXT: Record<SoundError, string> = {
   "not-absolute": "the path must be absolute",

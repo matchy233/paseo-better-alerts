@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { planAlert, sameComposer } from "../../shared/routing";
-import { AlertSettingsSchema, type AlertSettings } from "../../shared/settings";
+import { ALERT_KINDS, AlertSettingsSchema, type AlertSettings } from "../../shared/settings";
 
 const context = { windowFocused: false, agentFocused: false, floatingReady: true };
 const settings = AlertSettingsSchema.parse({});
@@ -38,4 +38,11 @@ it("compares actual composer handles, not missing selectors", () => {
   expect(sameComposer([handle], [])).toBe(false);
   expect(sameComposer([handle], [{}])).toBe(false);
   expect(sameComposer([handle], [handle])).toBe(true);
+});
+
+it.each(ALERT_KINDS)("plans %s from its own switch", (kind) => {
+  const on = { ...settings, events: { ...settings.events, [kind]: { enabled: true, soundPath: "" } } };
+  const off = { ...settings, events: { ...settings.events, [kind]: { enabled: false, soundPath: "" } } };
+  expect(planAlert(on, kind, context)).toEqual({ sound: true, visual: "floating" });
+  expect(planAlert(off, kind, context)).toEqual({ sound: false, visual: "none" });
 });

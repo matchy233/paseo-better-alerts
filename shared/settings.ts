@@ -1,7 +1,7 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 
-export const ALERT_KINDS = ["completion", "needsInput", "error"] as const;
+export const ALERT_KINDS = ["needsInput", "error", "completion", "terminalNeedsInput", "terminalFinished"] as const;
 export const AlertKindSchema = z.enum(ALERT_KINDS);
 export type AlertKind = z.infer<typeof AlertKindSchema>;
 
@@ -16,11 +16,8 @@ export type FloatingCorner = z.infer<typeof FloatingCornerSchema>;
 export const AUTO_DISMISS_SECONDS_OPTIONS = [3, 4, 6, 8, 10, 15, 30] as const;
 export const MAX_STACKED_CARDS_OPTIONS = [1, 2, 3, 4, 5, 6] as const;
 
-export const EventSettingsSchema = z.object({
-  enabled: z.boolean().default(true),
-  soundPath: z.string().default(""),
-});
-export type EventSettings = z.infer<typeof EventSettingsSchema>;
+const eventSettings = (enabled: boolean) =>
+  z.object({ enabled: z.boolean().default(enabled), soundPath: z.string().default("") }).prefault({});
 
 export const AlertSettingsSchema = z.object({
   mode: AlertModeSchema.default("visual-and-sound"),
@@ -32,9 +29,11 @@ export const AlertSettingsSchema = z.object({
   suppressWhenAgentFocused: z.boolean().default(true),
   events: z
     .object({
-      completion: EventSettingsSchema.prefault({}),
-      needsInput: EventSettingsSchema.prefault({}),
-      error: EventSettingsSchema.prefault({}),
+      needsInput: eventSettings(true),
+      error: eventSettings(true),
+      completion: eventSettings(true),
+      terminalNeedsInput: eventSettings(true),
+      terminalFinished: eventSettings(false),
     })
     .prefault({}),
 });
