@@ -2,12 +2,14 @@ import { getPaseoClient, type PluginClientContext } from "@getpaseo/plugin/clien
 import type { ToastApi } from "@getpaseo/plugin/client/ui";
 import { settingsRpc } from "@getpaseo/plugin";
 import type { AgentTarget, AlertThemeColors } from "../shared/alerts";
-import { claimWindowRpc, floatingClicksSubscription, loadSoundRpc, showFloatingRpc } from "../shared/contracts";
+import {
+  claimWindowRpc, electAlertRpc, floatingClicksSubscription, loadSoundRpc, presenceSubscription, reportClientRpc, showFloatingRpc,
+} from "../shared/contracts";
 import { sameComposer } from "../shared/routing";
 import type { AlertsRuntimeDeps } from "../shared/runtime";
 import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
-import { desktopPlatform, isWindowFocused, markWindowTitle, showToastCard } from "./web";
+import { desktopPlatform, isWindowFocused, markWindowTitle, onWindowFocus, showToastCard } from "./web";
 
 export interface MountedState {
   theme: AlertThemeColors | null;
@@ -56,6 +58,13 @@ export function createEffects(client: PluginClientContext) {
       const handle = client.subscribe(floatingClicksSubscription, { clientId }, onClick, { onClosed });
       return { ready: handle.ready, release: () => handle() };
     },
+    openPresence(onAttached, onClosed) {
+      const handle = client.subscribe(presenceSubscription, { clientId }, onAttached, { onClosed });
+      return { ready: handle.ready, release: () => handle() };
+    },
+    reportClient: (input) => client.rpc(reportClientRpc, input).then(() => {}),
+    electAlert: (input) => client.rpc(electAlertRpc, input).then((result) => result.alert),
+    onWindowFocus,
     desktopPlatform,
     isWindowFocused,
     isAgentFocused: (target: AgentTarget) =>

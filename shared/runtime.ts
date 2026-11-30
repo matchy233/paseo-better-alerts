@@ -2,7 +2,7 @@ import { floatingThemeFor, type AgentTarget, type AlertCard, type AlertTarget, t
 import { attentionTarget, describeAlert, describeTerminalAlert, sampleCard, signalKind, type AlertSignal } from "./attention";
 import { chimeBase64 } from "./chimes";
 import type {
-  ClaimWindowResult, FloatingClick, FloatingFailure, LoadSoundResult, ShowFloatingInput, ShowFloatingResult, SoundError,
+  ClaimWindowResult, ElectAlertInput, FloatingClick, FloatingFailure, LoadSoundResult, ReportClientInput, ShowFloatingInput, ShowFloatingResult, SoundError,
 } from "./contracts";
 import { createHostObserver, type HostSummary, type ResolveApi } from "./observer";
 import { planAlert } from "./routing";
@@ -37,6 +37,10 @@ export interface AlertsRuntimeDeps {
   theme(): AlertThemeColors | null;
   showToast(request: ToastCardRequest): boolean;
   openTarget(target: AlertTarget): void;
+  openPresence(onAttached: () => void, onClosed: () => void): ClickStream;
+  reportClient(input: ReportClientInput): Promise<void>;
+  electAlert(input: ElectAlertInput): Promise<boolean>;
+  onWindowFocus(listener: () => void): () => void;
 }
 
 export interface SoundOutcome {
@@ -77,11 +81,61 @@ class Runtime {
   private preparation: Promise<FloatingFailure | null> | undefined;
   private readonly observer: ReturnType<typeof createHostObserver>;
   private readonly timer: ReturnType<typeof setInterval>;
+  private presence: ClickStream | null = null;
+  private onlineHostIds = "";
+  private hostStatus = new Map<string, string>();
+  private readonly removeFocusListener: () => void;
 
   constructor(private readonly deps: AlertsRuntimeDeps) {
     this.observer = createHostObserver({ resolveApi: deps.resolveApi, onAttention: (host, signal) => this.deliver(host, signal) });
-    this.timer = setInterval(this.observer.sync, 5000);
+    this.timer = setInterval(() => {
+      this.observer.sync();
+      this.openPresence();
+    }, 5000);
+    this.removeFocusListener = deps.onWindowFocus(() => this.report());
+    this.openPresence();
     void this.prewarm();
+  }
+
+  private dropPresence(opening: ClickStream): void {
+    if (this.presence !== opening) return;
+    this.presence = null;
+    opening.release();
+  }
+
+  private openPresence(): void {
+    if (this.disposed || this.presence) return;
+    let opening: ClickStream | undefined;
+    try {
+      opening = this.deps.openPresence(
+        () => this.report(),
+        () => opening && this.dropPresence(opening),
+      );
+    } catch {
+      return;
+    }
+    const stream = opening;
+    this.presence = stream;
+    stream.ready.catch(() => this.dropPresence(stream));
+  }
+
+  private onlineIds(): string[] {
+    return [...this.hostStatus].filter(([, status]) => status === "online").map(([id]) => id);
+  }
+
+  private report(): void {
+    if (this.disposed) return;
+    void this.deps
+      .reportClient({ clientId: this.deps.clientId, focused: this.deps.isWindowFocused(), hostIds: this.onlineIds() })
+      .catch(() => {});
+  }
+
+  private async elected(host: HostSummary): Promise<boolean> {
+    try {
+      return await this.deps.electAlert({ clientId: this.deps.clientId, hostId: host.serverId });
+    } catch {
+      return true;
+    }
   }
 
   private releaseStream(): void {
@@ -229,6 +283,8 @@ class Runtime {
           signal.source === "agent" && this.deps.isAgentFocused(attentionTarget(signal.event, host.serverId)),
         floatingReady: this.deps.desktopPlatform() === "win32",
       });
+      if (!plan.sound && plan.visual === "none") return;
+      if (!(await this.elected(host)) || this.disposed) return;
       if (plan.sound) void this.testSound(kind, settings.events[kind].soundPath).catch(() => {});
       if (plan.visual === "none") return;
 
@@ -253,7 +309,12 @@ class Runtime {
   }
 
   setHosts(hosts: readonly HostSummary[]): void {
+    this.hostStatus = new Map(hosts.map((host) => [host.serverId, host.status]));
     this.observer.setHosts(hosts);
+    const online = this.onlineIds().sort().join(",");
+    if (online === this.onlineHostIds) return;
+    this.onlineHostIds = online;
+    this.report();
   }
 
   private async sampleSettings(): Promise<AlertSettings> {
@@ -286,6 +347,9 @@ class Runtime {
   dispose(): void {
     this.disposed = true;
     clearInterval(this.timer);
+    this.removeFocusListener();
+    this.presence?.release();
+    this.presence = null;
     this.observer.dispose();
     this.releaseStream();
   }

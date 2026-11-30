@@ -55,6 +55,18 @@ export function isWindowFocused(): boolean {
   return document.visibilityState === "visible" && document.hasFocus();
 }
 
+export function onWindowFocus(listener: () => void): () => void {
+  const notify = () => {
+    if (isWindowFocused()) listener();
+  };
+  window.addEventListener("focus", notify);
+  document.addEventListener("visibilitychange", notify);
+  return () => {
+    window.removeEventListener("focus", notify);
+    document.removeEventListener("visibilitychange", notify);
+  };
+}
+
 export function markWindowTitle(token: string): () => void {
   if (!isWeb()) return () => {};
   const original = document.title;

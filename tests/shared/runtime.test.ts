@@ -33,6 +33,10 @@ function fixture() {
   };
   const callbacks: { click: Parameters<AlertsRuntimeDeps["openClickStream"]>[0]; closed: () => void }[] = [];
   const release = vi.fn();
+  const presence: { attached: () => void; closed: () => void }[] = [];
+  const presenceRelease = vi.fn();
+  const focusListeners: (() => void)[] = [];
+  const removeFocus = vi.fn();
   const deps = {
     clientId: "test", resolveApi: vi.fn(() => api),
     readSettings: vi.fn<AlertsRuntimeDeps["readSettings"]>().mockResolvedValue(AlertSettingsSchema.parse({})),
@@ -49,6 +53,16 @@ function fixture() {
     theme: vi.fn<AlertsRuntimeDeps["theme"]>().mockReturnValue(theme),
     showToast: vi.fn<AlertsRuntimeDeps["showToast"]>().mockReturnValue(true),
     openTarget: vi.fn(),
+    openPresence: vi.fn<AlertsRuntimeDeps["openPresence"]>((attached, closed) => {
+      presence.push({ attached, closed });
+      return { ready: Promise.resolve(), release: presenceRelease };
+    }),
+    reportClient: vi.fn<AlertsRuntimeDeps["reportClient"]>().mockResolvedValue(undefined),
+    electAlert: vi.fn<AlertsRuntimeDeps["electAlert"]>().mockResolvedValue(true),
+    onWindowFocus: vi.fn<AlertsRuntimeDeps["onWindowFocus"]>((listener) => {
+      focusListeners.push(listener);
+      return removeFocus;
+    }),
   } satisfies AlertsRuntimeDeps;
   function start() {
     const runtime = createAlertsRuntime(deps);
@@ -68,7 +82,7 @@ function fixture() {
     });
     return vi.advanceTimersByTimeAsync(0);
   }
-  return { deps, start, alert, terminalAlert, refresh, callbacks, release };
+  return { deps, start, alert, terminalAlert, refresh, callbacks, release, presence, presenceRelease, focusListeners, removeFocus };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -397,4 +411,112 @@ it("opens the workspace of a floating click", async () => {
   await vi.advanceTimersByTimeAsync(0);
   callbacks[0].click({ cardId: "c", target: workspaceTarget });
   expect(deps.openTarget).toHaveBeenCalledWith(workspaceTarget);
+});
+
+const offline = { serverId: "off", label: "Off", status: "offline" };
+
+it("opens presence at construction and reports on each presence event", async () => {
+  const { deps, start, presence } = fixture();
+  deps.isWindowFocused.mockReturnValue(true);
+  const runtime = start();
+  expect(deps.openPresence).toHaveBeenCalledOnce();
+  expect(deps.reportClient).toHaveBeenCalledTimes(1);
+  deps.reportClient.mockClear();
+  runtime.setHosts([host, offline]);
+  expect(deps.reportClient).not.toHaveBeenCalled();
+  presence[0].attached();
+  expect(deps.reportClient).toHaveBeenLastCalledWith({ clientId: "test", focused: true, hostIds: ["server"] });
+  deps.isWindowFocused.mockReturnValue(false);
+  presence[0].attached();
+  expect(deps.reportClient).toHaveBeenLastCalledWith({ clientId: "test", focused: false, hostIds: ["server"] });
+});
+
+it("reports when the set of online hosts changes and when the window gets focus", () => {
+  const { deps, start, focusListeners } = fixture();
+  const runtime = start();
+  deps.reportClient.mockClear();
+  runtime.setHosts([host]);
+  runtime.setHosts([host, offline]);
+  expect(deps.reportClient).not.toHaveBeenCalled();
+  runtime.setHosts([host, { ...offline, status: "online" }]);
+  expect(deps.reportClient).toHaveBeenCalledTimes(1);
+  expect(deps.reportClient.mock.calls[0][0].hostIds).toEqual(["server", "off"]);
+  focusListeners[0]();
+  expect(deps.reportClient).toHaveBeenCalledTimes(2);
+});
+
+it("survives a rejected report", async () => {
+  const { deps, start, presence } = fixture();
+  deps.reportClient.mockRejectedValueOnce(new Error("away"));
+  start();
+  await vi.advanceTimersByTimeAsync(0);
+  presence[0].attached();
+  expect(deps.reportClient).toHaveBeenCalledTimes(2);
+});
+
+it("stays silent when another client is chosen and asks with its own ids", async () => {
+  const { deps, start, alert } = fixture();
+  deps.electAlert.mockResolvedValue(false);
+  start();
+  await alert();
+  expect(deps.electAlert).toHaveBeenCalledWith({ clientId: "test", hostId: "server" });
+  expect(deps.playAudio).not.toHaveBeenCalled();
+  expect(deps.showToast).not.toHaveBeenCalled();
+  expect(deps.showFloating).not.toHaveBeenCalled();
+});
+
+it("alerts when chosen or when the ask fails", async () => {
+  const { deps, start, alert } = fixture();
+  start();
+  await alert();
+  deps.electAlert.mockRejectedValue(new Error("away"));
+  await alert();
+  expect(deps.showToast).toHaveBeenCalledTimes(2);
+  expect(deps.playAudio).toHaveBeenCalledTimes(2);
+});
+
+it("does not ask when nothing would be shown, and tests never ask", async () => {
+  const { deps, start, alert } = fixture();
+  deps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ muted: true }));
+  const runtime = start();
+  await alert();
+  deps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({}));
+  deps.isWindowFocused.mockReturnValue(true);
+  deps.isAgentFocused.mockReturnValue(true);
+  await alert();
+  expect(deps.electAlert).not.toHaveBeenCalled();
+  await runtime.testSound("error", "");
+  await runtime.testToast();
+  await runtime.testFloating();
+  expect(deps.electAlert).not.toHaveBeenCalled();
+});
+
+it.each(["closed", "throws", "rejects"])("opens a new presence stream on the next tick when it %s", async (how) => {
+  const { deps, start, presence, presenceRelease } = fixture();
+  if (how === "throws") deps.openPresence.mockImplementationOnce(() => { throw new Error("no"); });
+  if (how === "rejects") {
+    deps.openPresence.mockImplementationOnce(() => ({ ready: Promise.reject(new Error("no")), release: presenceRelease }));
+  }
+  start();
+  await vi.advanceTimersByTimeAsync(0);
+  if (how === "closed") presence[0].closed();
+  expect(deps.openPresence).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(deps.openPresence).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(deps.openPresence).toHaveBeenCalledTimes(2);
+});
+
+it("releases presence and the focus listener on dispose and then does nothing", async () => {
+  const { deps, start, presence, presenceRelease, removeFocus, focusListeners } = fixture();
+  const runtime = start();
+  runtime.dispose();
+  expect(presenceRelease).toHaveBeenCalledOnce();
+  expect(removeFocus).toHaveBeenCalledOnce();
+  deps.reportClient.mockClear();
+  presence[0].attached();
+  focusListeners[0]();
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(deps.reportClient).not.toHaveBeenCalled();
+  expect(deps.openPresence).toHaveBeenCalledOnce();
 });
