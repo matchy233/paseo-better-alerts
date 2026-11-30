@@ -99,7 +99,7 @@ Requires Paseo **0.18.0** or later on every connected host, with plugins enabled
 Install Better alerts on **one** host. For floating cards, pick the daemon that runs on the same Windows machine as Paseo Desktop. A second install on another host gives a second set of alerts.
 
 ```bash
-paseo plugin install path/to/paseo-better-alerts
+paseo plugin install git:matchy233/paseo-better-alerts
 ```
 
 (`paseo plugin add` is an alias for `paseo plugin install`.)
