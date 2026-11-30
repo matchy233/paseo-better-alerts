@@ -12,6 +12,19 @@ export interface Election {
   elect(input: ElectAlertInput): boolean;
 }
 
+function pickWinner(clients: ReadonlyMap<string, Entry>, hostId: string): string | undefined {
+  let winner: [string, Entry] | undefined;
+  for (const candidate of clients) {
+    if (candidate[1].hostIds.has(hostId) && (!winner || outranks(candidate[1], winner[1]))) winner = candidate;
+  }
+  return winner?.[0];
+}
+
+function outranks(entry: Entry, best: Entry): boolean {
+  if (entry.focusedAt !== best.focusedAt) return entry.focusedAt > best.focusedAt;
+  return entry.joined < best.joined;
+}
+
 export function createElection(): Election {
   const clients = new Map<string, Entry>();
   let counter = 0;
@@ -31,16 +44,8 @@ export function createElection(): Election {
       if (focused) entry.focusedAt = ++counter;
     },
     elect({ clientId, hostId }) {
-      let winner: [string, Entry] | undefined;
-      for (const candidate of clients) {
-        const [, entry] = candidate;
-        if (!entry.hostIds.has(hostId)) continue;
-        const [, best] = winner ?? [];
-        const better = !best || entry.focusedAt > best.focusedAt ||
-          (entry.focusedAt === best.focusedAt && best.focusedAt === 0 && entry.joined < best.joined);
-        if (better) winner = candidate;
-      }
-      return !winner || winner[0] === clientId;
+      const winner = pickWinner(clients, hostId);
+      return !winner || winner === clientId;
     },
   };
 }

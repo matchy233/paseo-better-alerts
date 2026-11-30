@@ -272,17 +272,21 @@ class Runtime {
     return outcome;
   }
 
+  private planContext(host: HostSummary, signal: AlertSignal) {
+    return {
+      windowFocused: this.deps.isWindowFocused(),
+      agentFocused:
+        signal.source === "agent" && this.deps.isAgentFocused(attentionTarget(signal.event, host.serverId)),
+      floatingReady: this.deps.desktopPlatform() === "win32",
+    };
+  }
+
   private async deliver(host: HostSummary, signal: AlertSignal): Promise<void> {
     try {
       const settings = await this.deps.readSettings();
       if (this.disposed || !settings) return;
       const kind = signalKind(signal);
-      const plan = planAlert(settings, kind, {
-        windowFocused: this.deps.isWindowFocused(),
-        agentFocused:
-          signal.source === "agent" && this.deps.isAgentFocused(attentionTarget(signal.event, host.serverId)),
-        floatingReady: this.deps.desktopPlatform() === "win32",
-      });
+      const plan = planAlert(settings, kind, this.planContext(host, signal));
       if (!plan.sound && plan.visual === "none") return;
       if (!(await this.elected(host)) || this.disposed) return;
       if (plan.sound) void this.testSound(kind, settings.events[kind].soundPath).catch(() => {});
