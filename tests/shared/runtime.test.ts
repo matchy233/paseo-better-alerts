@@ -58,7 +58,7 @@ function fixture() {
   }
   let turn = 0;
   function alert() {
-    observer?.update({ type: ATTENTION_EVENT, payload: { agentId: "agent", reason: "finished", timestamp: String(++turn) } });
+    observer?.update({ type: ATTENTION_EVENT, payload: { agentId: "agent", reason: "permission", timestamp: String(++turn) } });
     return vi.advanceTimersByTimeAsync(0);
   }
   return { deps, start, alert, refresh, callbacks, release };

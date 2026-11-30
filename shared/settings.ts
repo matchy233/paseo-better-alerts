@@ -31,7 +31,7 @@ export const AlertSettingsSchema = z.object({
     .object({
       needsInput: eventSettings(true),
       error: eventSettings(true),
-      completion: eventSettings(true),
+      completion: eventSettings(false),
       terminalNeedsInput: eventSettings(true),
       terminalFinished: eventSettings(false),
     })

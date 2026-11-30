@@ -5,7 +5,7 @@ import { ALERT_KINDS, AlertSettingsSchema, type AlertSettings } from "../../shar
 const context = { windowFocused: false, agentFocused: false, floatingReady: true };
 const settings = AlertSettingsSchema.parse({});
 function plan(patch: Partial<AlertSettings> = {}, state: Partial<typeof context> = {}) {
-  return planAlert({ ...settings, ...patch }, "completion", { ...context, ...state });
+  return planAlert({ ...settings, ...patch }, "needsInput", { ...context, ...state });
 }
 
 it.each([
@@ -20,7 +20,7 @@ it.each([
 it("honors mute, per-event switches, and focus suppression", () => {
   const suppressed = { sound: false, visual: "none" };
   expect(plan({ muted: true })).toEqual(suppressed);
-  expect(plan({ events: { ...settings.events, completion: { enabled: false, soundPath: "" } } })).toEqual(suppressed);
+  expect(plan({ events: { ...settings.events, needsInput: { enabled: false, soundPath: "" } } })).toEqual(suppressed);
   expect(plan({}, { windowFocused: true, agentFocused: true })).toEqual(suppressed);
   expect(plan({}, { agentFocused: true })).toEqual({ sound: true, visual: "floating" });
   expect(plan({ suppressWhenAgentFocused: false }, { windowFocused: true, agentFocused: true })).toEqual({ sound: true, visual: "toast" });
