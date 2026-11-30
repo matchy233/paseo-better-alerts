@@ -13,6 +13,7 @@ import {
 import { useRef, useState, type ComponentType } from "react";
 import type { SoundError } from "../shared/contracts";
 import type { AlertsRuntime, SoundOutcome, TestOutcome } from "../shared/runtime";
+import { RulesSection } from "./rules-section";
 import {
   ALERT_KINDS,
   AUTO_DISMISS_SECONDS_OPTIONS,
@@ -215,6 +216,13 @@ function ReadyScreen(props: {
               update("suppressWhenAgentFocused", { suppressWhenAgentFocused })
             }
           />
+          <SettingsSwitch
+            label="Alert for subagents"
+            hint="Agents started by other agents."
+            value={values.includeSubagents}
+            error={errorFor("includeSubagents")}
+            onValueChange={(includeSubagents) => update("includeSubagents", { includeSubagents })}
+          />
         </SettingsCard>
       </SettingsSection>
 
@@ -263,6 +271,19 @@ function ReadyScreen(props: {
           <EventCard key={kind} kind={kind} values={values} update={update} errorFor={errorFor} runtime={runtime} />
         ))}
       </SettingsSection>
+
+      {(["provider", "project"] as const).map((kind) => {
+        const rulesKey = kind === "provider" ? "providerRules" : "projectRules";
+        return (
+          <RulesSection
+            key={kind}
+            kind={kind}
+            values={values}
+            error={errorFor(rulesKey)}
+            save={(key, rules) => update(key, { [key]: rules })}
+          />
+        );
+      })}
 
       <TestCard runtime={runtime} />
 
