@@ -1,11 +1,20 @@
 import { z } from "zod";
 import { AlertKindSchema, type AlertKind } from "./settings";
 
-export const AlertTargetSchema = z.object({
+export const AgentTargetSchema = z.object({
+  type: z.literal("agent"),
   hostId: z.string().min(1),
   agentId: z.string().min(1),
   workspaceId: z.string().nullable(),
 });
+export const WorkspaceTargetSchema = z.object({
+  type: z.literal("workspace"),
+  hostId: z.string().min(1),
+  workspaceId: z.string().min(1),
+});
+export const AlertTargetSchema = z.discriminatedUnion("type", [AgentTargetSchema, WorkspaceTargetSchema]);
+export type AgentTarget = z.infer<typeof AgentTargetSchema>;
+export type WorkspaceTarget = z.infer<typeof WorkspaceTargetSchema>;
 export type AlertTarget = z.infer<typeof AlertTargetSchema>;
 
 export const AlertCardSchema = z.object({

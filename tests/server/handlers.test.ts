@@ -6,7 +6,7 @@ import type { ShowFloatingInput } from "../../shared/contracts";
 
 const input: ShowFloatingInput = {
   clientId: "first",
-  card: { id: "same", kind: "error", badge: "Error", title: "Failed", body: "", hostLabel: "", target: { hostId: "host", agentId: "agent", workspaceId: null } },
+  card: { id: "same", kind: "error", badge: "Error", title: "Failed", body: "", hostLabel: "", target: { type: "agent", hostId: "host", agentId: "agent", workspaceId: null } },
   theme: { surface: "#222222", border: "#333333", foreground: "#eeeeee", foregroundMuted: "#aaaaaa", accent: "#aa5555" },
   corner: "bottom-right",
   durationMs: 6000,
@@ -114,4 +114,17 @@ it("dismisses outstanding routes on abort, including a still-pending show", asyn
   expect(await pending).toEqual({ shown: false, reason: "helper-failed" });
   expect(sub.push).not.toHaveBeenCalled();
   expect(await handlers.show(input)).toEqual({ shown: false, reason: "no-click-stream" });
+});
+
+it("returns a workspace target in the click event", async () => {
+  const { events, handlers, claim, subscribe, driver } = fixture();
+  const stream = subscribe();
+  await claim();
+  const target = { type: "workspace" as const, hostId: "host", workspaceId: "work" };
+  driver.show.mockImplementationOnce(async (card) => {
+    events.emit("click", card.key);
+    return true;
+  });
+  await handlers.show({ ...input, card: { ...input.card, target } });
+  expect(stream.push.mock.calls).toEqual([[{ cardId: input.card.id, target }]]);
 });

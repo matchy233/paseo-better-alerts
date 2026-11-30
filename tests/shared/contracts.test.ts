@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { claimWindowRpc, floatingClicksSubscription, loadSoundRpc, showFloatingRpc } from "../../shared/contracts";
+import { FloatingClickSchema, claimWindowRpc, floatingClicksSubscription, loadSoundRpc, showFloatingRpc } from "../../shared/contracts";
 
 it("defines all alert names and parses the inputs, including a test card with no target", () => {
   const clientId = "client";
@@ -21,4 +21,14 @@ it("parses both sound outcomes", () => {
   const sound = { ok: true, base64: "AA==", mimeType: "audio/wav" };
   expect(loadSoundRpc.output.parse(sound)).toEqual(sound);
   expect(loadSoundRpc.output.parse({ ok: false, error: "not-found" })).toEqual({ ok: false, error: "not-found" });
+});
+
+it("parses agent, workspace and missing targets and rejects a target without a type", () => {
+  const agent = { type: "agent", hostId: "h", agentId: "a", workspaceId: null };
+  const workspace = { type: "workspace", hostId: "h", workspaceId: "w" };
+  for (const target of [agent, workspace, null]) {
+    expect(FloatingClickSchema.parse({ cardId: "c", target })).toEqual({ cardId: "c", target });
+  }
+  expect(FloatingClickSchema.safeParse({ cardId: "c", target: { hostId: "h", agentId: "a", workspaceId: null } }).success).toBe(false);
+  expect(FloatingClickSchema.safeParse({ cardId: "c", target: { type: "workspace", hostId: "h", workspaceId: "" } }).success).toBe(false);
 });

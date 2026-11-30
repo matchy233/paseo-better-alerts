@@ -23,7 +23,7 @@ export function createJumpScreen(pending: PendingJump): ComponentType<PluginScre
 
     useEffect(() => {
       const target = takePendingJump(pending);
-      if (target) open(target);
+      if (target?.type === "agent") open(target);
     }, []);
 
     return (

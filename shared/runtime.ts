@@ -1,4 +1,4 @@
-import { floatingThemeFor, type AlertCard, type AlertTarget, type AlertThemeColors, type FloatingTheme } from "./alerts";
+import { floatingThemeFor, type AgentTarget, type AlertCard, type AlertTarget, type AlertThemeColors, type FloatingTheme } from "./alerts";
 import { attentionTarget, describeAlert, KIND_BY_REASON, sampleCard, type AttentionEvent } from "./attention";
 import { chimeBase64 } from "./chimes";
 import type {
@@ -33,7 +33,7 @@ export interface AlertsRuntimeDeps {
   openClickStream(onClick: (click: FloatingClick) => void, onClosed: () => void): ClickStream;
   desktopPlatform(): string | null;
   isWindowFocused(): boolean;
-  isAgentFocused(target: AlertTarget): boolean;
+  isAgentFocused(target: AgentTarget): boolean;
   theme(): AlertThemeColors | null;
   showToast(request: ToastCardRequest): boolean;
   openTarget(target: AlertTarget): void;

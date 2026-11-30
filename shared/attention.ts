@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ALERT_BADGE, type AlertCard, type AlertTarget } from "./alerts";
+import { ALERT_BADGE, type AgentTarget, type AlertCard } from "./alerts";
 import type { AlertKind } from "./settings";
 
 export const ATTENTION_EVENT = "agent_attention_required";
@@ -32,8 +32,8 @@ const DEFAULT_BODY: Record<AlertKind, string> = {
   terminalFinished: "Command finished",
 };
 
-export function attentionTarget(event: AttentionEvent, hostId: string): AlertTarget {
-  return { hostId, agentId: event.agentId, workspaceId: event.notification?.data.workspaceId ?? null };
+export function attentionTarget(event: AttentionEvent, hostId: string): AgentTarget {
+  return { type: "agent", hostId, agentId: event.agentId, workspaceId: event.notification?.data.workspaceId ?? null };
 }
 
 export function describeAlert({ event, host, agentTitle, sequence }: {

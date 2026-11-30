@@ -1,7 +1,7 @@
 import { getPaseoClient, type PluginClientContext } from "@getpaseo/plugin/client";
 import type { ToastApi } from "@getpaseo/plugin/client/ui";
 import { settingsRpc } from "@getpaseo/plugin";
-import type { AlertTarget, AlertThemeColors } from "../shared/alerts";
+import type { AgentTarget, AlertThemeColors } from "../shared/alerts";
 import { claimWindowRpc, floatingClicksSubscription, loadSoundRpc, showFloatingRpc } from "../shared/contracts";
 import { sameComposer } from "../shared/routing";
 import type { AlertsRuntimeDeps } from "../shared/runtime";
@@ -58,12 +58,13 @@ export function createEffects(client: PluginClientContext) {
     },
     desktopPlatform,
     isWindowFocused,
-    isAgentFocused: (target: AlertTarget) =>
+    isAgentFocused: (target: AgentTarget) =>
       target.hostId === mounted.hostId &&
       sameComposer(client.composers({ focused: true }), client.composers({ agentId: target.agentId })),
     theme: () => mounted.theme,
     showToast: showToastCard,
     openTarget(target) {
+      if (target.type !== "agent") return;
       const jump = () => {
         pendingJump.target = target;
         client.openScreen({ screenId: JUMP_SCREEN_ID, params: { hostId: target.hostId, agentId: target.agentId } });

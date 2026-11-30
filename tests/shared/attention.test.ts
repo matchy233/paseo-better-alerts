@@ -11,7 +11,7 @@ it.each([
 ] as const)("describes %s even without a notification", (reason, kind, badge, body) => {
   expect(describeAlert({ event: { ...event, reason }, host, agentTitle: null, sequence: 2 })).toEqual({
     id: "remote:agent:" + kind + ":2", kind, badge, body, hostLabel: "Build host", title: "Agent",
-    target: { hostId: "remote", agentId: "agent", workspaceId: null },
+    target: { type: "agent", hostId: "remote", agentId: "agent", workspaceId: null },
   });
   expect(sampleCard(kind, 3)).toMatchObject({ kind, badge, target: null });
 });

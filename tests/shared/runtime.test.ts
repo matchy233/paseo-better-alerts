@@ -6,7 +6,7 @@ import { createAlertsRuntime, type AlertsRuntime, type AlertsRuntimeDeps } from 
 import { AlertSettingsSchema } from "../../shared/settings";
 
 const host = { serverId: "server", label: "Test", status: "online" };
-const target = { hostId: "server", agentId: "agent", workspaceId: null };
+const target = { type: "agent" as const, hostId: "server", agentId: "agent", workspaceId: null };
 const theme = {
   surface1: "#111111", border: "#333333", foreground: "#eeeeee", foregroundMuted: "#aaaaaa",
   statusSuccess: "#44cc66", statusWarning: "#ffaa11", statusDanger: "#cc4444",
