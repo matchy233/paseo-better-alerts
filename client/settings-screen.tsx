@@ -13,7 +13,8 @@ import {
 import { useRef, useState, type ComponentType } from "react";
 import type { SoundError } from "../shared/contracts";
 import type { AlertsRuntime, SoundOutcome, TestOutcome } from "../shared/runtime";
-import { RulesSection } from "./rules-section";
+import { RulesSection, type RuleKind } from "./rules-section";
+import { SettingsTabBar, type SettingsTab } from "./settings-tabs";
 import {
   ALERT_KINDS,
   AUTO_DISMISS_SECONDS_OPTIONS,
@@ -181,12 +182,23 @@ function TestCard({ runtime }: { runtime: AlertsRuntime }) {
   );
 }
 
-function ReadyScreen(props: {
+type TabId = "general" | "events" | "providers" | "projects";
+
+const TABS: readonly SettingsTab<TabId>[] = [
+  { id: "general", title: "General", icon: "BellRing" },
+  { id: "events", title: "Events", icon: "Volume2" },
+  { id: "providers", title: "Providers", icon: "Bot" },
+  { id: "projects", title: "Projects", icon: "FolderGit2" },
+];
+
+interface TabProps {
   values: AlertSettings;
   update: Update;
   errorFor: ErrorFor;
   runtime: AlertsRuntime;
-}) {
+}
+
+function GeneralTab(props: TabProps) {
   const { values, update, errorFor, runtime } = props;
   const seconds = (value: string) => AUTO_DISMISS_SECONDS_OPTIONS.find((option) => String(option) === value);
   const count = (value: string) => MAX_STACKED_CARDS_OPTIONS.find((option) => String(option) === value);
@@ -266,25 +278,6 @@ function ReadyScreen(props: {
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title="Events">
-        {ALERT_KINDS.map((kind) => (
-          <EventCard key={kind} kind={kind} values={values} update={update} errorFor={errorFor} runtime={runtime} />
-        ))}
-      </SettingsSection>
-
-      {(["provider", "project"] as const).map((kind) => {
-        const rulesKey = kind === "provider" ? "providerRules" : "projectRules";
-        return (
-          <RulesSection
-            key={kind}
-            kind={kind}
-            values={values}
-            error={errorFor(rulesKey)}
-            save={(key, rules) => update(key, { [key]: rules })}
-          />
-        );
-      })}
-
       <TestCard runtime={runtime} />
 
       <SettingsSection title="Tips">
@@ -303,8 +296,43 @@ function ReadyScreen(props: {
   );
 }
 
+function EventsTab({ values, update, errorFor, runtime }: TabProps) {
+  return (
+    <SettingsSection title="Events">
+      {ALERT_KINDS.map((kind) => (
+        <EventCard key={kind} kind={kind} values={values} update={update} errorFor={errorFor} runtime={runtime} />
+      ))}
+    </SettingsSection>
+  );
+}
+
+function RulesTab({ kind, values, update, errorFor }: TabProps & { kind: RuleKind }) {
+  return (
+    <RulesSection
+      kind={kind}
+      values={values}
+      error={errorFor(kind === "provider" ? "providerRules" : "projectRules")}
+      save={(key, rules) => update(key, { [key]: rules })}
+    />
+  );
+}
+
+function TabContent(props: TabProps & { tab: TabId }) {
+  switch (props.tab) {
+    case "general":
+      return <GeneralTab {...props} />;
+    case "events":
+      return <EventsTab {...props} />;
+    case "providers":
+      return <RulesTab {...props} kind="provider" />;
+    case "projects":
+      return <RulesTab {...props} kind="project" />;
+  }
+}
+
 export function createSettingsScreen(runtime: AlertsRuntime): ComponentType<PluginSurfaceProps> {
-  return function AlertsSettingsScreen() {
+  return function AlertsSettingsScreen({ theme, layout }: PluginSurfaceProps) {
+    const [tab, setTab] = useState<TabId>("general");
     const settings = useSettings(alertSettings);
     const [errorRow, setErrorRow] = useState(null as RowKey | null);
     const errorFor: ErrorFor = (row) => (row === errorRow ? settings.saveError : null);
@@ -347,6 +375,11 @@ export function createSettingsScreen(runtime: AlertsRuntime): ComponentType<Plug
     const update: Update = (row, change) => {
       void settings.save({ ...values, ...change }, revision).then((saved) => setErrorRow(saved ? null : row));
     };
-    return <ReadyScreen values={values} update={update} errorFor={errorFor} runtime={runtime} />;
+    return (
+      <>
+        <SettingsTabBar<TabId> tabs={TABS} current={tab} onSelect={setTab} theme={theme} layout={layout} />
+        <TabContent tab={tab} values={values} update={update} errorFor={errorFor} runtime={runtime} />
+      </>
+    );
   };
 }

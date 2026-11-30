@@ -10,15 +10,15 @@ Use Paseo 0.18.0 or later on every connected host. Install Better alerts on one 
 
 ## Settings
 
-Open **Better alerts** in Paseo settings. Choose whether to use sound, cards, both, or neither. You can enable each of the five categories separately and use its built-in chime or provide an absolute path to a WAV or MP3 file on the plugin host. Sound files can be up to 1 MiB. When a custom sound cannot load or play, Better alerts tries the built-in chime.
+Open **Better alerts** in Paseo settings. The page has four tabs: General, Events, Providers and Projects. On General, choose whether to use sound, cards, both, or neither. On Events, you can enable each of the five categories separately and use its built-in chime or provide an absolute path to a WAV or MP3 file on the plugin host. Sound files can be up to 1 MiB. When a custom sound cannot load or play, Better alerts tries the built-in chime.
 
 You can turn floating cards off, choose the top-right or bottom-right corner, set how long cards stay open, and limit how many stack. The focused-agent setting suppresses alerts when the relevant agent already has focus in a focused window on the plugin host.
 
 ### Provider and project rules
 
-The Providers and Projects sections list the agent providers and projects on the plugin host. A rule for one of them can set its own sound file for each event, keep its cards without sound, or turn its alerts off. An event left empty in a custom rule uses the next layer. A project rule comes before a provider rule, and both come before the event's own sound. Project rules also cover that project's terminals. Rules never turn on an event that is switched off. If an agent's details cannot be read within 1.5 seconds, its alert uses the event defaults. **Alert for subagents** controls alerts for agents started by other agents. It is on by default.
+The Providers and Projects tabs list the agent providers and projects on the plugin host. A rule for one of them can set its own sound file for each event, keep its cards without sound, or turn its alerts off. An event left empty in a custom rule uses the next layer. A project rule comes before a provider rule, and both come before the event's own sound. Project rules also cover that project's terminals. Rules never turn on an event that is switched off. If an agent's details cannot be read within 1.5 seconds, its alert uses the event defaults. **Alert for subagents**, on General, controls alerts for agents started by other agents. It is on by default.
 
-Use the settings screen to test sounds and both kinds of cards. The Command Center offers **Test floating alert** and **Toggle mute alerts**. Unmuting restores your selected alert mode. Agent finished and Terminal finished are off until you switch them on, as in Paseo. A setting you saved before keeps its value; an install that never saved settings stops alerting on finished turns until Agent finished is switched on.
+Test each event's sound on Events, and both kinds of cards on General. The Command Center offers **Test floating alert** and **Toggle mute alerts**. Unmuting restores your selected alert mode. Agent finished and Terminal finished are off until you switch them on, as in Paseo. A setting you saved before keeps its value; an install that never saved settings stops alerting on finished turns until Agent finished is switched on.
 
 To avoid duplicates on a computer, open Paseo's Settings > Notifications and turn off Agent needs permission, Agent errored, Agent finished, Terminal needs input and Terminal finished, or turn off Enable notifications. Those switches are saved per device.
 
