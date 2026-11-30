@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ATTENTION_EVENT } from "../../shared/attention";
+import { ATTENTION_EVENT, TERMINAL_ATTENTION_EVENT } from "../../shared/attention";
 import type { FloatingFailure } from "../../shared/contracts";
 import type { AttentionApi, AttentionObserver } from "../../shared/observer";
 import { createAlertsRuntime, type AlertsRuntime, type AlertsRuntimeDeps } from "../../shared/runtime";
@@ -61,7 +61,14 @@ function fixture() {
     observer?.update({ type: ATTENTION_EVENT, payload: { agentId: "agent", reason: "permission", timestamp: String(++turn) } });
     return vi.advanceTimersByTimeAsync(0);
   }
-  return { deps, start, alert, refresh, callbacks, release };
+  function terminalAlert(reason: "needs_input" | "finished", patch: object = {}) {
+    observer?.update({
+      type: TERMINAL_ATTENTION_EVENT,
+      payload: { terminalId: "t1", cwd: "/repo", workspaceId: "w1", reason, title: "x", body: "build", ...patch },
+    });
+    return vi.advanceTimersByTimeAsync(0);
+  }
+  return { deps, start, alert, terminalAlert, refresh, callbacks, release };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -335,4 +342,59 @@ it("shows no test card when disposed while reading settings", async () => {
   expect(await floating).toEqual({ ok: false, reason: "helper-failed" });
   expect(deps.showToast).not.toHaveBeenCalled();
   expect(deps.showFloating).not.toHaveBeenCalled();
+});
+
+const workspaceTarget = { type: "workspace" as const, hostId: "server", workspaceId: "w1" };
+
+it("alerts for a terminal that needs input without looking at agents", async () => {
+  const { deps, start, terminalAlert, refresh } = fixture();
+  deps.isAgentFocused.mockReturnValue(true);
+  deps.isWindowFocused.mockReturnValue(true);
+  start();
+  await terminalAlert("needs_input");
+  expect(deps.playAudio).toHaveBeenCalledOnce();
+  expect(deps.playAudio.mock.calls[0][0].mimeType).toBe("audio/wav");
+  const [request] = deps.showToast.mock.calls[0];
+  expect(request.card).toMatchObject({ kind: "terminalNeedsInput", title: "build", body: "/repo", target: workspaceTarget });
+  expect(deps.isAgentFocused).not.toHaveBeenCalled();
+  expect(refresh).not.toHaveBeenCalled();
+  request.onPress();
+  expect(deps.openTarget).toHaveBeenCalledWith(workspaceTarget);
+});
+
+it("plays a custom sound for terminal alerts and respects their switches", async () => {
+  const { deps, start, terminalAlert } = fixture();
+  const settings = AlertSettingsSchema.parse({ events: { terminalNeedsInput: { soundPath: "t.mp3" } } });
+  deps.readSettings.mockResolvedValue(settings);
+  start();
+  await terminalAlert("needs_input");
+  expect(deps.loadSound).toHaveBeenCalledWith("t.mp3");
+  await terminalAlert("finished");
+  expect(deps.showToast).toHaveBeenCalledOnce();
+  deps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ events: { terminalFinished: { enabled: true } } }));
+  await terminalAlert("finished");
+  expect(deps.showToast).toHaveBeenCalledTimes(2);
+  expect(deps.showToast.mock.calls[1][0].card.kind).toBe("terminalFinished");
+  deps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ muted: true }));
+  await terminalAlert("needs_input");
+  expect(deps.showToast).toHaveBeenCalledTimes(2);
+});
+
+it("shows a terminal card without a workspace that opens nothing", async () => {
+  const { deps, start, terminalAlert } = fixture();
+  start();
+  await terminalAlert("needs_input", { workspaceId: undefined });
+  const [request] = deps.showToast.mock.calls[0];
+  expect(request.card.target).toBeNull();
+  request.onPress();
+  expect(deps.openTarget).not.toHaveBeenCalled();
+});
+
+it("opens the workspace of a floating click", async () => {
+  const { deps, start, callbacks } = fixture();
+  deps.desktopPlatform.mockReturnValue("win32");
+  start();
+  await vi.advanceTimersByTimeAsync(0);
+  callbacks[0].click({ cardId: "c", target: workspaceTarget });
+  expect(deps.openTarget).toHaveBeenCalledWith(workspaceTarget);
 });

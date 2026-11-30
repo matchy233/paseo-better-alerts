@@ -1,6 +1,6 @@
 import type { PaseoApi } from "@getpaseo/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { ATTENTION_EVENT } from "../../shared/attention";
+import { ATTENTION_EVENT, TERMINAL_ATTENTION_EVENT } from "../../shared/attention";
 import { createHostObserver, type AttentionApi, type AttentionObserver } from "../../shared/observer";
 
 const check = (api: PaseoApi): AttentionApi => api;
@@ -43,6 +43,8 @@ function fixture() {
   return { apis, observer, onAttention, resolveApi };
 }
 
+const agent = (value: typeof event) => ({ source: "agent", event: value });
+
 function update(observer: AttentionObserver | undefined, payload = event, type: string = ATTENTION_EVENT) {
   observer?.update({ type, payload });
 }
@@ -55,7 +57,7 @@ it("ignores snapshots, filters updates, and preserves each event and source host
   const b = fakeApi();
   apis.set(first.serverId, a.api);
   observer.setHosts([first, second]);
-  expect(a.api.observeEvents).toHaveBeenCalledWith([ATTENTION_EVENT], { notifications: false });
+  expect(a.api.observeEvents).toHaveBeenCalledWith([ATTENTION_EVENT, TERMINAL_ATTENTION_EVENT], { notifications: false });
   expect(onAttention).not.toHaveBeenCalled();
   apis.set(second.serverId, b.api);
   observer.sync();
@@ -65,7 +67,7 @@ it("ignores snapshots, filters updates, and preserves each event and source host
   update(a.feeds[0].observer, { ...event, timestamp: "second turn" });
   update(b.feeds[0].observer);
   expect(onAttention.mock.calls).toEqual([
-    [first, event], [first, { ...event, timestamp: "second turn" }], [second, event],
+    [first, agent(event)], [first, agent({ ...event, timestamp: "second turn" })], [second, agent(event)],
   ]);
   observer.dispose();
   expect(a.feeds[0].release).toHaveBeenCalledOnce();
@@ -115,4 +117,24 @@ it("returns an agent title, or null on a missing host, rejection or timeout", as
   await vi.advanceTimersByTimeAsync(1500);
   expect(await title).toBeNull();
   observer.dispose();
+});
+
+const terminal = { terminalId: "t1", cwd: "/repo", workspaceId: "w1", reason: "needs_input", title: "Terminal needs input", body: "build" };
+
+it("turns terminal events into terminal signals and ignores invalid ones", () => {
+  const { apis, observer, onAttention } = fixture();
+  const a = fakeApi();
+  apis.set(first.serverId, a.api);
+  observer.setHosts([first]);
+  const feed = a.feeds[0].observer;
+  update(feed, terminal as never, TERMINAL_ATTENTION_EVENT);
+  update(feed, terminal as never, TERMINAL_ATTENTION_EVENT);
+  update(feed, { ...terminal, reason: "bogus" } as never, TERMINAL_ATTENTION_EVENT);
+  expect(onAttention.mock.calls).toEqual([
+    [first, { source: "terminal", event: terminal }],
+    [first, { source: "terminal", event: terminal }],
+  ]);
+  observer.dispose();
+  update(feed, terminal as never, TERMINAL_ATTENTION_EVENT);
+  expect(onAttention).toHaveBeenCalledTimes(2);
 });

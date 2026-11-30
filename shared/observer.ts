@@ -1,4 +1,9 @@
-import { ATTENTION_EVENT, AttentionEventSchema, type AttentionEvent } from "./attention";
+import {
+  ATTENTION_EVENT, AttentionEventSchema, TERMINAL_ATTENTION_EVENT, TerminalAttentionEventSchema, type AlertSignal,
+} from "./attention";
+
+export const OBSERVED_EVENTS = [ATTENTION_EVENT, TERMINAL_ATTENTION_EVENT] as const;
+export type ObservedEvent = (typeof OBSERVED_EVENTS)[number];
 
 export interface HostSummary {
   serverId: string;
@@ -18,7 +23,7 @@ export interface AttentionSubscription {
 }
 
 export interface AttentionApi {
-  observeEvents(events: (typeof ATTENTION_EVENT)[], options?: { notifications?: boolean }): AttentionSubscription;
+  observeEvents(events: ObservedEvent[], options?: { notifications?: boolean }): AttentionSubscription;
   agents: {
     ref(agentId: string): {
       refresh(): Promise<unknown>;
@@ -43,7 +48,19 @@ interface Feed {
 
 interface ObserverDeps {
   resolveApi: ResolveApi;
-  onAttention(host: HostSummary, event: AttentionEvent): void;
+  onAttention(host: HostSummary, signal: AlertSignal): void;
+}
+
+function parseSignal(message: { type: string; payload?: unknown }): AlertSignal | null {
+  if (message.type === ATTENTION_EVENT) {
+    const parsed = AttentionEventSchema.safeParse(message.payload);
+    return parsed.success ? { source: "agent", event: parsed.data } : null;
+  }
+  if (message.type === TERMINAL_ATTENTION_EVENT) {
+    const parsed = TerminalAttentionEventSchema.safeParse(message.payload);
+    return parsed.success ? { source: "terminal", event: parsed.data } : null;
+  }
+  return null;
 }
 
 class Observer {
@@ -62,16 +79,16 @@ class Observer {
   }
 
   private open(serverId: string, api: AttentionApi): void {
-    const subscription = api.observeEvents([ATTENTION_EVENT], { notifications: false });
+    const subscription = api.observeEvents([...OBSERVED_EVENTS], { notifications: false });
     const feed: Feed = { api, subscription };
     this.feeds.set(serverId, feed);
     const unsubscribe = subscription.subscribe({
       snapshot() {},
       update: (message) => {
-        if (this.feeds.get(serverId) !== feed || message.type !== ATTENTION_EVENT) return;
+        if (this.feeds.get(serverId) !== feed) return;
         const host = this.hosts.get(serverId);
-        const parsed = AttentionEventSchema.safeParse(message.payload);
-        if (host && parsed.success) this.deps.onAttention(host, parsed.data);
+        const signal = parseSignal(message);
+        if (host && signal) this.deps.onAttention(host, signal);
       },
       error: () => {
         if (this.feeds.get(serverId) === feed) this.drop(serverId);

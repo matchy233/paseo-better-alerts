@@ -1,5 +1,5 @@
 import { floatingThemeFor, type AgentTarget, type AlertCard, type AlertTarget, type AlertThemeColors, type FloatingTheme } from "./alerts";
-import { attentionTarget, describeAlert, KIND_BY_REASON, sampleCard, type AttentionEvent } from "./attention";
+import { attentionTarget, describeAlert, describeTerminalAlert, sampleCard, signalKind, type AlertSignal } from "./attention";
 import { chimeBase64 } from "./chimes";
 import type {
   ClaimWindowResult, FloatingClick, FloatingFailure, LoadSoundResult, ShowFloatingInput, ShowFloatingResult, SoundError,
@@ -79,7 +79,7 @@ class Runtime {
   private readonly timer: ReturnType<typeof setInterval>;
 
   constructor(private readonly deps: AlertsRuntimeDeps) {
-    this.observer = createHostObserver({ resolveApi: deps.resolveApi, onAttention: (host, event) => this.deliver(host, event) });
+    this.observer = createHostObserver({ resolveApi: deps.resolveApi, onAttention: (host, signal) => this.deliver(host, signal) });
     this.timer = setInterval(this.observer.sync, 5000);
     void this.prewarm();
   }
@@ -218,29 +218,36 @@ class Runtime {
     return outcome;
   }
 
-  private async deliver(host: HostSummary, event: AttentionEvent): Promise<void> {
+  private async deliver(host: HostSummary, signal: AlertSignal): Promise<void> {
     try {
       const settings = await this.deps.readSettings();
       if (this.disposed || !settings) return;
-      const kind = KIND_BY_REASON[event.reason];
+      const kind = signalKind(signal);
       const plan = planAlert(settings, kind, {
         windowFocused: this.deps.isWindowFocused(),
-        agentFocused: this.deps.isAgentFocused(attentionTarget(event, host.serverId)),
+        agentFocused:
+          signal.source === "agent" && this.deps.isAgentFocused(attentionTarget(signal.event, host.serverId)),
         floatingReady: this.deps.desktopPlatform() === "win32",
       });
       if (plan.sound) void this.testSound(kind, settings.events[kind].soundPath).catch(() => {});
       if (plan.visual === "none") return;
 
-      await this.deliverCard(host, event, settings, plan.visual);
+      await this.deliverCard(host, signal, settings, plan.visual);
     } catch {}
   }
 
-  private async deliverCard(host: HostSummary, event: AttentionEvent, settings: AlertSettings, surface: "toast" | "floating"): Promise<void> {
+  private async describe(host: HostSummary, signal: AlertSignal): Promise<AlertCard> {
+    if (signal.source === "terminal") return describeTerminalAlert({ event: signal.event, host, sequence: ++this.sequence });
+    const agentTitle = await this.observer.agentTitle(host.serverId, signal.event.agentId);
+    return describeAlert({ event: signal.event, host, agentTitle, sequence: ++this.sequence });
+  }
+
+  private async deliverCard(host: HostSummary, signal: AlertSignal, settings: AlertSettings, surface: "toast" | "floating"): Promise<void> {
     const theme = this.deps.theme();
     if (!theme) return;
-    const agentTitle = await this.observer.agentTitle(host.serverId, event.agentId);
+    const card = await this.describe(host, signal);
     if (this.disposed) return;
-    const request = presentation(describeAlert({ event, host, agentTitle, sequence: ++this.sequence }), theme, settings);
+    const request = presentation(card, theme, settings);
     if (surface === "floating" && await this.showFloating(request) === null) return;
     this.showToast(request);
   }
