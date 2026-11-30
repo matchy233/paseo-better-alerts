@@ -18,7 +18,11 @@ export function contributeAlerts(client: PluginClientContext): () => void {
       icon: "Bell",
       Component: createSettingsScreen(runtime),
     }),
-    client.addScreen({ id: JUMP_SCREEN_ID, title: "Open agent", Component: createJumpScreen(pendingJump) }),
+    client.addScreen({
+      id: JUMP_SCREEN_ID,
+      title: (params) => (params.workspaceId ? "Open workspace" : "Open agent"),
+      Component: createJumpScreen(pendingJump),
+    }),
     client.addSidebarFooterItem({
       id: "alerts",
       title: "Alerts",

@@ -73,7 +73,14 @@ export function createEffects(client: PluginClientContext) {
     theme: () => mounted.theme,
     showToast: showToastCard,
     openTarget(target) {
-      if (target.type !== "agent") return;
+      if (target.type === "workspace") {
+        pendingJump.target = target;
+        client.openScreen({
+          screenId: JUMP_SCREEN_ID,
+          params: { hostId: target.hostId, workspaceId: target.workspaceId },
+        });
+        return;
+      }
       const jump = () => {
         pendingJump.target = target;
         client.openScreen({ screenId: JUMP_SCREEN_ID, params: { hostId: target.hostId, agentId: target.agentId } });

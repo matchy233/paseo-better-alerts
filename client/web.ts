@@ -155,7 +155,10 @@ function buildCard(request: ToastCardRequest, theme: FloatingTheme) {
   root.setAttribute("role", "status");
   if (card.target) {
     root.setAttribute("tabindex", "0");
-    root.setAttribute("aria-label", `Open agent. ${card.badge}: ${card.title}`);
+    root.setAttribute(
+      "aria-label",
+      `${card.target.type === "workspace" ? "Open workspace" : "Open agent"}. ${card.badge}: ${card.title}`,
+    );
   }
   root.appendChild(
     element("div", { position: "absolute", left: "0", top: "0", bottom: "0", width: "4px", background: theme.accent }),
