@@ -32,6 +32,10 @@
   In the app while Paseo is focused, as a <b>floating card</b> on Windows while it is in the background.
 </p>
 
+<p align="center">
+  <img src="assets/preview.png" alt="Floating cards for a finished agent, an errored agent and an agent that needs permission, in a dark and a light theme">
+</p>
+
 ## Alerts
 
 | Event | Card color | On by default | Click the card to |
@@ -49,6 +53,35 @@ Where the card appears:
 - **Paseo focused:** inside the app.
 - **Paseo Desktop on Windows, in the background or minimized:** a floating card in a corner of the screen. Clicking it brings Paseo forward and opens the agent. If Windows declines to bring the window forward, the taskbar button flashes and the agent still opens.
 - **Browser tab in the background:** inside the app, still visible when you return to the tab.
+
+## Screenshots
+
+**Floating card** on the Windows desktop while Paseo is in the background. Success, danger and warning cards stack in the corner you pick:
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/floating-dark.png">
+    <img src="assets/floating-light.png" width="420" alt="Three stacked floating cards: Completed, Errored and Needs permission">
+  </picture>
+</p>
+
+**In-app card** while Paseo is focused or in a browser tab:
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/in-app-dark.png">
+    <img src="assets/in-app-light.png" alt="A Completed card in the bottom right corner of a Paseo workspace">
+  </picture>
+</p>
+
+**Settings → Better alerts:**
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/settings-dark.png">
+    <img src="assets/settings-light.png" alt="The Better alerts settings page with alert style, floating card and per-event settings">
+  </picture>
+</p>
 
 ## Install
 
