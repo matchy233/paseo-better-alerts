@@ -42,20 +42,21 @@ function alertsEnabled(settings: AlertSettings, kind: AlertKind): boolean {
 
 const NO_ALERT: AlertPlan = { sound: null, visual: "none" };
 
-export function planAlert(
-  settings: AlertSettings,
-  kind: AlertKind,
-  { windowFocused, agentFocused, floatingReady, source }: PlanContext,
-): AlertPlan {
-  const { mode, suppressWhenAgentFocused, floatingEnabled } = settings;
-  const suppressed = suppressWhenAgentFocused && windowFocused && agentFocused;
+export const isSilentPlan = (plan: AlertPlan) => plan.sound === null && plan.visual === "none";
+
+function visualFor(settings: AlertSettings, { windowFocused, floatingReady }: PlanContext): AlertPlan["visual"] {
+  return !windowFocused && settings.floatingEnabled && floatingReady ? "floating" : "toast";
+}
+
+export function planAlert(settings: AlertSettings, kind: AlertKind, context: PlanContext): AlertPlan {
+  const { mode, suppressWhenAgentFocused } = settings;
+  const suppressed = suppressWhenAgentFocused && context.windowFocused && context.agentFocused;
   if (!alertsEnabled(settings, kind) || suppressed) return NO_ALERT;
-  const rule = applyRules(settings, kind, source);
+  const rule = applyRules(settings, kind, context.source);
   if (!rule.alert) return NO_ALERT;
   const sound = mode === "visual" ? null : rule.sound;
   if (mode === "sound") return sound === null ? NO_ALERT : { sound, visual: "none" };
-  const floating = !windowFocused && floatingEnabled && floatingReady;
-  return { sound, visual: floating ? "floating" : "toast" };
+  return { sound, visual: visualFor(settings, context) };
 }
 
 export function sameComposer(focused: readonly unknown[], target: readonly unknown[]): boolean {

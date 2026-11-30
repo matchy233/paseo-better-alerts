@@ -1,11 +1,13 @@
 import { floatingThemeFor, type AgentTarget, type AlertCard, type AlertTarget, type AlertThemeColors, type FloatingTheme } from "./alerts";
-import { attentionTarget, describeAlert, describeTerminalAlert, sampleCard, signalKind, type AlertSignal } from "./attention";
+import {
+  attentionTarget, describeAlert, describeTerminalAlert, sampleCard, signalKind, signalWorkspaceId, type AlertSignal,
+} from "./attention";
 import { chimeBase64 } from "./chimes";
 import type {
   ClaimWindowResult, ElectAlertInput, FloatingClick, FloatingFailure, LoadSoundResult, ReportClientInput, ShowFloatingInput, ShowFloatingResult, SoundError,
 } from "./contracts";
 import { createHostObserver, type AgentInfo, type HostSummary, type ResolveApi } from "./observer";
-import { planAlert, type AlertSource } from "./routing";
+import { isSilentPlan, planAlert, type AlertPlan, type AlertSource } from "./routing";
 import { AlertSettingsSchema, type AlertKind, type AlertSettings, type FloatingCorner } from "./settings";
 
 export interface ToastCardRequest {
@@ -282,13 +284,24 @@ class Runtime {
     };
   }
 
+  private async projectId(host: HostSummary, workspaceId: string | null, settings: AlertSettings): Promise<string | null> {
+    if (workspaceId === null || Object.keys(settings.projectRules).length === 0) return null;
+    return this.observer.projectId(host.serverId, workspaceId);
+  }
+
   private async alertSource(host: HostSummary, signal: AlertSignal, agent: AgentInfo | null, settings: AlertSettings): Promise<AlertSource> {
-    const workspaceId = signal.source === "agent"
-      ? signal.event.notification?.data.workspaceId ?? agent?.workspaceId ?? null
-      : signal.event.workspaceId ?? null;
-    const needsProject = workspaceId !== null && Object.keys(settings.projectRules).length > 0;
-    const projectId = needsProject ? await this.observer.projectId(host.serverId, workspaceId) : null;
+    const projectId = await this.projectId(host, signalWorkspaceId(signal, agent?.workspaceId ?? null), settings);
     return { provider: agent?.provider ?? null, projectId, subagent: agent?.subagent ?? false };
+  }
+
+  private agentInfo(host: HostSummary, signal: AlertSignal): Promise<AgentInfo | null> {
+    return signal.source === "agent" ? this.observer.agentInfo(host.serverId, signal.event.agentId) : Promise.resolve(null);
+  }
+
+  private async plan(host: HostSummary, signal: AlertSignal, settings: AlertSettings) {
+    const agent = await this.agentInfo(host, signal);
+    const source = await this.alertSource(host, signal, agent, settings);
+    return { agent, plan: planAlert(settings, signalKind(signal), this.planContext(host, signal, source)) };
   }
 
   private async deliver(host: HostSummary, signal: AlertSignal): Promise<void> {
@@ -296,15 +309,10 @@ class Runtime {
       const settings = await this.deps.readSettings();
       if (this.disposed || !settings) return;
       const kind = signalKind(signal);
-      const agent = signal.source === "agent" ? await this.observer.agentInfo(host.serverId, signal.event.agentId) : null;
-      const source = await this.alertSource(host, signal, agent, settings);
-      if (this.disposed) return;
-      const plan = planAlert(settings, kind, this.planContext(host, signal, source));
-      if (plan.sound === null && plan.visual === "none") return;
+      const { agent, plan } = await this.plan(host, signal, settings);
+      if (this.disposed || isSilentPlan(plan)) return;
       if (!(await this.elected(host)) || this.disposed) return;
       if (plan.sound !== null) void this.testSound(kind, plan.sound).catch(() => {});
-      if (plan.visual === "none") return;
-
       await this.deliverCard(host, signal, agent, settings, plan.visual);
     } catch {}
   }
@@ -315,10 +323,10 @@ class Runtime {
   }
 
   private async deliverCard(
-    host: HostSummary, signal: AlertSignal, agent: AgentInfo | null, settings: AlertSettings, surface: "toast" | "floating",
+    host: HostSummary, signal: AlertSignal, agent: AgentInfo | null, settings: AlertSettings, surface: AlertPlan["visual"],
   ): Promise<void> {
     const theme = this.deps.theme();
-    if (!theme) return;
+    if (!theme || surface === "none") return;
     const card = this.describe(host, signal, agent);
     const request = presentation(card, theme, settings);
     if (surface === "floating" && await this.showFloating(request) === null) return;

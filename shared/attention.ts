@@ -42,6 +42,11 @@ export type AlertSignal =
 export const signalKind = (signal: AlertSignal): AlertKind =>
   signal.source === "agent" ? KIND_BY_REASON[signal.event.reason] : KIND_BY_TERMINAL_REASON[signal.event.reason];
 
+export function signalWorkspaceId(signal: AlertSignal, agentWorkspaceId: string | null): string | null {
+  if (signal.source === "terminal") return signal.event.workspaceId ?? null;
+  return signal.event.notification?.data.workspaceId ?? agentWorkspaceId;
+}
+
 export const KIND_BY_REASON: Record<AttentionEvent["reason"], AlertKind> = {
   finished: "completion",
   permission: "needsInput",

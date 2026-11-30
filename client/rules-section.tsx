@@ -10,18 +10,13 @@ import {
   type SettingsInputHandle,
 } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
-import type { AlertKind, AlertRule, AlertSettings, RuleMode } from "../shared/settings";
+import type { AlertKind, AlertRule, AlertSettings } from "../shared/settings";
+import {
+  byName, providerLabel, replaceRule, ruleHint, ruleTargets, withBehavior, withSounds, type Behavior, type RuleTarget,
+} from "./rule-model";
 
 export type RuleKind = "provider" | "project";
 type RulesKey = "providerRules" | "projectRules";
-type Behavior = "default" | RuleMode;
-
-interface RuleTarget {
-  id: string;
-  name: string;
-  detail: string;
-}
-
 type Targets = { status: "loading" } | { status: "error"; error: string } | { status: "ready"; targets: RuleTarget[] };
 
 const RULES_KEY: Record<RuleKind, RulesKey> = { provider: "providerRules", project: "projectRules" };
@@ -35,21 +30,6 @@ const BEHAVIOR_OPTIONS: { label: string; value: Behavior }[] = [
   { label: "Cards only, no sound", value: "silent" },
   { label: "No alerts", value: "off" },
 ];
-
-const PROVIDER_LABELS: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  copilot: "GitHub Copilot",
-  opencode: "OpenCode",
-  pi: "Pi",
-  omp: "Oh My Pi",
-  antigravity: "Antigravity",
-  muse: "Muse Code",
-  cursor: "Cursor",
-  gemini: "Gemini",
-};
-
-const providerLabel = (id: string) => PROVIDER_LABELS[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
 
 const SECTION_TEXT: Record<RuleKind, { title: string; intro: string; loading: string }> = {
   provider: {
@@ -88,20 +68,12 @@ function useTargets(kind: RuleKind): Targets {
       }));
     };
     load().then(
-      (list) => active && setTargets({ status: "ready", targets: list.sort((a, b) => a.name.localeCompare(b.name)) }),
+      (list) => active && setTargets({ status: "ready", targets: list.sort(byName) }),
       (error: unknown) => active && setTargets({ status: "error", error: error instanceof Error ? error.message : String(error) }),
     );
     return () => { active = false; };
   }, [paseo, kind]);
   return targets;
-}
-
-function summarize(rule: AlertRule | undefined): string {
-  if (!rule) return "Default";
-  if (rule.mode === "off") return "No alerts";
-  if (rule.mode === "silent") return "Cards only";
-  const count = Object.values(rule.soundPaths).filter(Boolean).length;
-  return count === 0 ? "Custom, no sounds set yet" : `${count} custom sound${count === 1 ? "" : "s"}`;
 }
 
 const KIND_LABEL: Record<AlertKind, string> = {
@@ -122,37 +94,29 @@ function RuleCard(props: {
   const { target, kinds, rule, error, onChange } = props;
   const inputs = useRef<Partial<Record<AlertKind, SettingsInputHandle | null>>>({});
   const behavior: Behavior = rule?.mode ?? "default";
-  const hint = [target.detail, summarize(rule)].filter(Boolean).join(" · ");
-  const setBehavior = (next: Behavior) =>
-    onChange(next === "default" ? null : { name: target.name, mode: next, soundPaths: rule?.soundPaths ?? {} });
-  const saveSounds = () => {
-    const soundPaths: AlertRule["soundPaths"] = {};
-    for (const kind of kinds) {
-      const path = inputs.current[kind]?.getText().trim() ?? rule?.soundPaths[kind] ?? "";
-      if (path) soundPaths[kind] = path;
-    }
-    onChange({ name: target.name, mode: "custom", soundPaths });
-  };
+  const saved = (kind: AlertKind) => rule?.soundPaths[kind] ?? "";
+  const saveSounds = () =>
+    onChange(withSounds(target, kinds, (kind) => inputs.current[kind]?.getText() ?? saved(kind)));
 
   return (
     <SettingsCard>
       <SettingsSelect
         label={target.name}
-        hint={hint}
+        hint={ruleHint(target, rule)}
         value={behavior}
         options={BEHAVIOR_OPTIONS}
         error={error}
-        onValueChange={setBehavior}
+        onValueChange={(next) => onChange(withBehavior(target, rule, next))}
       />
       {behavior === "custom" && (
         <>
           {kinds.map((kind) => (
             <SettingsInput
-              key={`${kind}:${rule?.soundPaths[kind] ?? ""}`}
+              key={`${kind}:${saved(kind)}`}
               ref={(handle) => { inputs.current[kind] = handle; }}
               label={KIND_LABEL[kind]}
               placeholder="Event sound"
-              initialValue={rule?.soundPaths[kind] ?? ""}
+              initialValue={saved(kind)}
               onChangeText={() => {}}
             />
           ))}
@@ -181,18 +145,10 @@ export function RulesSection(props: {
   const [changed, setChanged] = useState<string | null>(null);
   const text = SECTION_TEXT[kind];
 
-  const known = targets.status === "ready" ? targets.targets : [];
-  const knownIds = new Set(known.map((target) => target.id));
-  const orphans = Object.entries(rules)
-    .filter(([id]) => !knownIds.has(id))
-    .map(([id, rule]) => ({ id, name: rule.name || id, detail: targets.status === "ready" ? "No longer on the plugin host" : "" }));
-
+  const items = ruleTargets(targets.status === "ready" ? targets.targets : null, rules);
   const change = (id: string, rule: AlertRule | null) => {
-    const next = { ...rules };
-    if (rule) next[id] = rule;
-    else delete next[id];
     setChanged(id);
-    save(rulesKey, next);
+    save(rulesKey, replaceRule(rules, id, rule));
   };
 
   return (
@@ -206,7 +162,7 @@ export function RulesSection(props: {
         )}
         {targets.status === "error" && <SettingsRow label={`Could not load the list: ${targets.error}`} />}
       </SettingsCard>
-      {[...known, ...orphans].map((target) => (
+      {items.map((target) => (
         <RuleCard
           key={target.id}
           target={target}
