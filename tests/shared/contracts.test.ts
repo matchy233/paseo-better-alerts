@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { FloatingClickSchema, claimWindowRpc, floatingClicksSubscription, loadSoundRpc, showFloatingRpc } from "../../shared/contracts";
+import {
+  FloatingClickSchema, claimWindowRpc, electAlertRpc, floatingClicksSubscription, loadSoundRpc, presenceSubscription,
+  reportClientRpc, showFloatingRpc,
+} from "../../shared/contracts";
 
 it("defines all alert names and parses the inputs, including a test card with no target", () => {
   const clientId = "client";
@@ -31,4 +34,15 @@ it("parses agent, workspace and missing targets and rejects a target without a t
   }
   expect(FloatingClickSchema.safeParse({ cardId: "c", target: { hostId: "h", agentId: "a", workspaceId: null } }).success).toBe(false);
   expect(FloatingClickSchema.safeParse({ cardId: "c", target: { type: "workspace", hostId: "h", workspaceId: "" } }).success).toBe(false);
+});
+
+it("defines the election contracts", () => {
+  expect(presenceSubscription.name).toBe("alerts.presence");
+  expect(reportClientRpc.name).toBe("alerts.report-client");
+  expect(electAlertRpc.name).toBe("alerts.elect");
+  expect(presenceSubscription.event.parse({})).toEqual({});
+  expect(reportClientRpc.input.parse({ clientId: "c", focused: false, hostIds: [] })).toEqual({ clientId: "c", focused: false, hostIds: [] });
+  expect(reportClientRpc.input.safeParse({ clientId: "", focused: false, hostIds: [] }).success).toBe(false);
+  expect(electAlertRpc.input.safeParse({ clientId: "c", hostId: "" }).success).toBe(false);
+  expect(electAlertRpc.input.parse({ clientId: "c", hostId: "h" })).toEqual({ clientId: "c", hostId: "h" });
 });

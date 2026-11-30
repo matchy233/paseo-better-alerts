@@ -83,3 +83,29 @@ export const loadSoundRpc = defineRpc({
   input: z.object({ path: z.string().min(1) }),
   output: LoadSoundResultSchema,
 });
+
+export const presenceSubscription = defineSubscription({
+  name: "alerts.presence",
+  input: z.object({ clientId: ClientIdSchema }),
+  event: z.object({}),
+});
+
+export const ReportClientInputSchema = z.object({
+  clientId: ClientIdSchema,
+  focused: z.boolean(),
+  hostIds: z.array(z.string().min(1)),
+});
+export type ReportClientInput = z.infer<typeof ReportClientInputSchema>;
+export const reportClientRpc = defineRpc({
+  name: "alerts.report-client",
+  input: ReportClientInputSchema,
+  output: z.object({}),
+});
+
+export const ElectAlertInputSchema = z.object({ clientId: ClientIdSchema, hostId: z.string().min(1) });
+export type ElectAlertInput = z.infer<typeof ElectAlertInputSchema>;
+export const electAlertRpc = defineRpc({
+  name: "alerts.elect",
+  input: ElectAlertInputSchema,
+  output: z.object({ alert: z.boolean() }),
+});
