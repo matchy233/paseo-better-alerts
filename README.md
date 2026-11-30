@@ -17,6 +17,8 @@
   <a href="#turn-off-paseos-own-notifications">Avoid double alerts</a>
   ·
   <a href="#limits">Limits</a>
+  ·
+  <a href="#license">License</a>
 </p>
 
 <p align="center">
@@ -153,3 +155,7 @@ On Windows, check that the floating card helper starts and draws a card:
 ```bash
 npm run smoke:floating
 ```
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
