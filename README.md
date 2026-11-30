@@ -74,12 +74,21 @@ Where the card appears:
   </picture>
 </p>
 
-**Settings → Better alerts:**
+**Settings page**, on the **General** tab:
 
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/settings-dark.png">
-    <img src="assets/settings-light.png" alt="The Better alerts settings page with alert style, floating card and per-event settings">
+    <img src="assets/settings-light.png" alt="The General tab of the Better alerts settings page, with alert style, floating card and test settings">
+  </picture>
+</p>
+
+**Project rules** give one project its own sounds, keep its cards silent, or turn its alerts off:
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/project-rules-dark.png">
+    <img src="assets/project-rules-light.png" width="720" alt="The Projects tab with one project on custom sounds, one on cards only and one with no alerts">
   </picture>
 </p>
 
@@ -106,24 +115,45 @@ Keep the **Alerts** row in the sidebar enabled: it tells the plugin which hosts 
 
 ## Settings
 
-Open **Settings → Better alerts**.
+Open the **Alerts** row in the sidebar, or **Better alerts** under **Settings → Plugins**. The page has four tabs: **General**, **Events**, **Providers** and **Projects**.
 
-| Section | Setting | Choices | Default |
+| Tab | Setting | Choices | Default |
 | --- | --- | --- | --- |
-| Alerts | **Alert style** | Visual + sound, Visual only, Sound only, Off | Visual + sound |
-| Alerts | **Mute alerts** | on or off | off |
-| Alerts | **Skip alerts for the agent I am viewing** | on or off, agents on the plugin host only | on |
-| Floating cards | **Show floating cards** | on or off | on |
-| Floating cards | **Corner** | Bottom right, Top right | Bottom right |
-| Floating cards | **Dismiss after** | 3 to 30 seconds | 6 seconds |
-| Floating cards | **Most cards at once** | 1 to 6 | 4 |
+| General | **Alert style** | Visual + sound, Visual only, Sound only, Off | Visual + sound |
+| General | **Mute alerts** | on or off | off |
+| General | **Skip alerts for the agent I am viewing** | on or off, agents on the plugin host only | on |
+| General | **Alert for subagents** | on or off, agents started by other agents | on |
+| General | **Show floating cards** | on or off | on |
+| General | **Corner** | Bottom right, Top right | Bottom right |
+| General | **Dismiss after** | 3 to 30 seconds | 6 seconds |
+| General | **Most cards at once** | 1 to 6 | 4 |
 | Events | each of the five events | on or off, plus a **Sound file**: an absolute path to a WAV or MP3 on the plugin host, up to 1 MiB | see [Alerts](#alerts); built-in chime |
+| Providers | a rule for each agent provider | see [Provider and project rules](#provider-and-project-rules) | Use defaults |
+| Projects | a rule for each project | see [Provider and project rules](#provider-and-project-rules) | Use defaults |
 
-If a custom sound cannot load or play, the built-in chime plays instead. Each event has a **Test sound** button, and the **Test** section shows an in-app card and a floating card.
+**Corner**, **Dismiss after** and **Most cards at once** apply to in-app cards too.
+
+If a custom sound cannot load or play, the built-in chime plays instead. Each event has a **Test sound** button on **Events**, and the **Test** section on **General** shows an in-app card and a floating card.
 
 The Command Center adds **Test floating alert** and **Toggle mute alerts**. Unmuting restores the alert style you had.
 
 All windows connected to the plugin host share these settings. Change them from a browser or desktop window.
+
+### Provider and project rules
+
+The **Providers** and **Projects** tabs list the agent providers and projects on the plugin host. Give any of them a rule:
+
+| Rule | What its alerts do |
+| --- | --- |
+| **Use defaults** | follow the next layer |
+| **Custom sounds** | play the sound file set for each event; an event left empty follows the next layer |
+| **Cards only, no sound** | show a card without sound; with the **Sound only** alert style, nothing happens |
+| **No alerts** | stay off |
+
+- A project rule comes before a provider rule, and both come before the event's own sound.
+- Provider rules cover the three agent events. Project rules cover all five, terminals included, in every workspace and worktree of the project.
+- Rules never turn on an event that is switched off.
+- If an agent's details cannot be read within 1.5 seconds, its alert uses the event defaults.
 
 ## Turn off Paseo's own notifications
 
@@ -158,6 +188,8 @@ Paseo saves these switches per device. Leave them on in the phone app: Better al
 <summary>Data the plugin handles</summary>
 
 - Agent IDs, titles, message previews, terminal names and folders arrive from connected hosts inside Paseo.
+- To apply rules and the subagent switch, Better alerts reads an agent's provider, workspace, project and parent agent from its host.
+- The **Providers** and **Projects** tabs read those lists from the plugin host. A saved rule keeps the provider or project name and its sound paths in the plugin settings.
 - The plugin host reads custom sound files and sends their bytes to the window that asked, which can be on another device.
 - The plugin host passes card text to a local Windows helper (PowerShell with WPF) that draws floating cards.
 - The window briefly puts a random token in its title so the helper can find it.
