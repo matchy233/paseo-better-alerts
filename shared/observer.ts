@@ -27,16 +27,35 @@ export interface AttentionApi {
   agents: {
     ref(agentId: string): {
       refresh(): Promise<unknown>;
-      current(): { title?: string | null } | null;
+      current(): {
+        title?: string | null;
+        provider?: string;
+        workspaceId?: string;
+        labels?: Readonly<Record<string, string>>;
+      } | null;
     };
   };
+  workspaces: {
+    ref(workspaceId: string): { refresh(): Promise<{ projectId: string } | null> };
+  };
 }
+
+export interface AgentInfo {
+  title: string | null;
+  provider: string | null;
+  workspaceId: string | null;
+  subagent: boolean;
+}
+
+const PARENT_AGENT_ID_LABEL = "paseo.parent-agent-id";
+const LOOKUP_TIMEOUT_MS = 1500;
 export type ResolveApi = (serverId: string) => AttentionApi;
 
 export interface HostObserver {
   setHosts(hosts: readonly HostSummary[]): void;
   sync(): void;
-  agentTitle(serverId: string, agentId: string): Promise<string | null>;
+  agentInfo(serverId: string, agentId: string): Promise<AgentInfo | null>;
+  projectId(serverId: string, workspaceId: string): Promise<string | null>;
   dispose(): void;
 }
 
@@ -120,19 +139,37 @@ class Observer {
     this.sync();
   }
 
-  async agentTitle(serverId: string, agentId: string): Promise<string | null> {
+  private async lookup<T>(serverId: string, read: (api: AttentionApi) => Promise<T | null>): Promise<T | null> {
     const feed = this.feeds.get(serverId);
     if (!feed) return null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const ref = feed.api.agents.ref(agentId);
-      const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 1500); });
-      return await Promise.race([ref.refresh().then(() => ref.current()?.title ?? null), timeout]);
+      const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), LOOKUP_TIMEOUT_MS); });
+      return await Promise.race([read(feed.api), timeout]);
     } catch {
       return null;
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  agentInfo(serverId: string, agentId: string): Promise<AgentInfo | null> {
+    return this.lookup(serverId, async (api) => {
+      const ref = api.agents.ref(agentId);
+      await ref.refresh();
+      const agent = ref.current();
+      if (!agent) return null;
+      return {
+        title: agent.title ?? null,
+        provider: agent.provider ?? null,
+        workspaceId: agent.workspaceId ?? null,
+        subagent: Boolean(agent.labels?.[PARENT_AGENT_ID_LABEL]),
+      };
+    });
+  }
+
+  projectId(serverId: string, workspaceId: string): Promise<string | null> {
+    return this.lookup(serverId, async (api) => (await api.workspaces.ref(workspaceId).refresh())?.projectId ?? null);
   }
 
   dispose(): void {
@@ -147,7 +184,8 @@ export function createHostObserver(deps: ObserverDeps): HostObserver {
   return {
     setHosts: observer.setHosts.bind(observer),
     sync: observer.sync.bind(observer),
-    agentTitle: observer.agentTitle.bind(observer),
+    agentInfo: observer.agentInfo.bind(observer),
+    projectId: observer.projectId.bind(observer),
     dispose: observer.dispose.bind(observer),
   };
 }

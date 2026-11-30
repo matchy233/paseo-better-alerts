@@ -27,6 +27,7 @@ function fakeApi(title = "Agent") {
       };
     }),
     agents: { ref: () => ({ refresh, current: () => ({ title }) }) },
+    workspaces: { ref: () => ({ refresh: async () => ({ projectId: "p1" }) }) },
   } satisfies AttentionApi;
   return { api, feeds, refresh };
 }
@@ -102,18 +103,18 @@ it("replaces changed and errored connections, and ignores released updates", () 
   expect(b.feeds[2].release).toHaveBeenCalledOnce();
 });
 
-it("returns an agent title, or null on a missing host, rejection or timeout", async () => {
+it("returns an agent's title, or null on a missing host, rejection or timeout", async () => {
   vi.useFakeTimers();
   const { observer, apis } = fixture();
   const a = fakeApi("Build agent");
   apis.set(first.serverId, a.api);
   observer.setHosts([first]);
-  expect(await observer.agentTitle(first.serverId, "agent")).toBe("Build agent");
-  expect(await observer.agentTitle(second.serverId, "agent")).toBeNull();
+  expect((await observer.agentInfo(first.serverId, "agent"))?.title).toBe("Build agent");
+  expect(await observer.agentInfo(second.serverId, "agent")).toBeNull();
   a.refresh.mockRejectedValueOnce(new Error("stale"));
-  expect(await observer.agentTitle(first.serverId, "agent")).toBeNull();
+  expect(await observer.agentInfo(first.serverId, "agent")).toBeNull();
   a.refresh.mockImplementationOnce(() => new Promise(() => {}));
-  const title = observer.agentTitle(first.serverId, "agent");
+  const title = observer.agentInfo(first.serverId, "agent");
   await vi.advanceTimersByTimeAsync(1500);
   expect(await title).toBeNull();
   observer.dispose();

@@ -26,6 +26,7 @@ function fixture() {
   const refresh = vi.fn<() => Promise<unknown>>().mockResolvedValue(undefined);
   const api: AttentionApi = {
     agents: { ref: () => ({ refresh, current: () => ({ title: "Agent" }) }) },
+    workspaces: { ref: () => ({ refresh: async () => ({ projectId: "p1" }) }) },
     observeEvents: () => ({
       subscribe(next) { observer = next; return () => {}; },
       release: async () => {},

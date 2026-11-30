@@ -4,8 +4,8 @@ import { chimeBase64 } from "./chimes";
 import type {
   ClaimWindowResult, ElectAlertInput, FloatingClick, FloatingFailure, LoadSoundResult, ReportClientInput, ShowFloatingInput, ShowFloatingResult, SoundError,
 } from "./contracts";
-import { createHostObserver, type HostSummary, type ResolveApi } from "./observer";
-import { planAlert } from "./routing";
+import { createHostObserver, type AgentInfo, type HostSummary, type ResolveApi } from "./observer";
+import { planAlert, type AlertSource } from "./routing";
 import { AlertSettingsSchema, type AlertKind, type AlertSettings, type FloatingCorner } from "./settings";
 
 export interface ToastCardRequest {
@@ -272,13 +272,23 @@ class Runtime {
     return outcome;
   }
 
-  private planContext(host: HostSummary, signal: AlertSignal) {
+  private planContext(host: HostSummary, signal: AlertSignal, source: AlertSource) {
     return {
       windowFocused: this.deps.isWindowFocused(),
       agentFocused:
         signal.source === "agent" && this.deps.isAgentFocused(attentionTarget(signal.event, host.serverId)),
       floatingReady: this.deps.desktopPlatform() === "win32",
+      source,
     };
+  }
+
+  private async alertSource(host: HostSummary, signal: AlertSignal, agent: AgentInfo | null, settings: AlertSettings): Promise<AlertSource> {
+    const workspaceId = signal.source === "agent"
+      ? signal.event.notification?.data.workspaceId ?? agent?.workspaceId ?? null
+      : signal.event.workspaceId ?? null;
+    const needsProject = workspaceId !== null && Object.keys(settings.projectRules).length > 0;
+    const projectId = needsProject ? await this.observer.projectId(host.serverId, workspaceId) : null;
+    return { provider: agent?.provider ?? null, projectId, subagent: agent?.subagent ?? false };
   }
 
   private async deliver(host: HostSummary, signal: AlertSignal): Promise<void> {
@@ -286,27 +296,30 @@ class Runtime {
       const settings = await this.deps.readSettings();
       if (this.disposed || !settings) return;
       const kind = signalKind(signal);
-      const plan = planAlert(settings, kind, this.planContext(host, signal));
-      if (!plan.sound && plan.visual === "none") return;
+      const agent = signal.source === "agent" ? await this.observer.agentInfo(host.serverId, signal.event.agentId) : null;
+      const source = await this.alertSource(host, signal, agent, settings);
+      if (this.disposed) return;
+      const plan = planAlert(settings, kind, this.planContext(host, signal, source));
+      if (plan.sound === null && plan.visual === "none") return;
       if (!(await this.elected(host)) || this.disposed) return;
-      if (plan.sound) void this.testSound(kind, settings.events[kind].soundPath).catch(() => {});
+      if (plan.sound !== null) void this.testSound(kind, plan.sound).catch(() => {});
       if (plan.visual === "none") return;
 
-      await this.deliverCard(host, signal, settings, plan.visual);
+      await this.deliverCard(host, signal, agent, settings, plan.visual);
     } catch {}
   }
 
-  private async describe(host: HostSummary, signal: AlertSignal): Promise<AlertCard> {
+  private describe(host: HostSummary, signal: AlertSignal, agent: AgentInfo | null): AlertCard {
     if (signal.source === "terminal") return describeTerminalAlert({ event: signal.event, host, sequence: ++this.sequence });
-    const agentTitle = await this.observer.agentTitle(host.serverId, signal.event.agentId);
-    return describeAlert({ event: signal.event, host, agentTitle, sequence: ++this.sequence });
+    return describeAlert({ event: signal.event, host, agentTitle: agent?.title ?? null, sequence: ++this.sequence });
   }
 
-  private async deliverCard(host: HostSummary, signal: AlertSignal, settings: AlertSettings, surface: "toast" | "floating"): Promise<void> {
+  private async deliverCard(
+    host: HostSummary, signal: AlertSignal, agent: AgentInfo | null, settings: AlertSettings, surface: "toast" | "floating",
+  ): Promise<void> {
     const theme = this.deps.theme();
     if (!theme) return;
-    const card = await this.describe(host, signal);
-    if (this.disposed) return;
+    const card = this.describe(host, signal, agent);
     const request = presentation(card, theme, settings);
     if (surface === "floating" && await this.showFloating(request) === null) return;
     this.showToast(request);

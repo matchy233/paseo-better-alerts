@@ -7,6 +7,7 @@ describe("alert settings", () => {
     expect(AlertSettingsSchema.parse({})).toEqual({
       mode: "visual-and-sound", muted: false, floatingEnabled: true, floatingCorner: "bottom-right",
       autoDismissSeconds: 6, maxStackedCards: 4, suppressWhenAgentFocused: true,
+      includeSubagents: true, providerRules: {}, projectRules: {},
       events: {
         needsInput: event, error: event, completion: { ...event, enabled: false },
         terminalNeedsInput: event, terminalFinished: { ...event, enabled: false },

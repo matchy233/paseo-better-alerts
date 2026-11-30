@@ -19,6 +19,17 @@ export const MAX_STACKED_CARDS_OPTIONS = [1, 2, 3, 4, 5, 6] as const;
 const eventSettings = (enabled: boolean) =>
   z.object({ enabled: z.boolean().default(enabled), soundPath: z.string().default("") }).prefault({});
 
+export const RULE_MODES = ["custom", "silent", "off"] as const;
+export const RuleModeSchema = z.enum(RULE_MODES);
+export type RuleMode = z.infer<typeof RuleModeSchema>;
+
+export const AlertRuleSchema = z.object({
+  name: z.string().default(""),
+  mode: RuleModeSchema.default("custom"),
+  soundPaths: z.partialRecord(AlertKindSchema, z.string()).default({}),
+});
+export type AlertRule = z.infer<typeof AlertRuleSchema>;
+
 export const AlertSettingsSchema = z.object({
   mode: AlertModeSchema.default("visual-and-sound"),
   muted: z.boolean().default(false),
@@ -27,6 +38,9 @@ export const AlertSettingsSchema = z.object({
   autoDismissSeconds: z.literal(AUTO_DISMISS_SECONDS_OPTIONS).default(6),
   maxStackedCards: z.literal(MAX_STACKED_CARDS_OPTIONS).default(4),
   suppressWhenAgentFocused: z.boolean().default(true),
+  includeSubagents: z.boolean().default(true),
+  providerRules: z.record(z.string(), AlertRuleSchema).default({}),
+  projectRules: z.record(z.string(), AlertRuleSchema).default({}),
   events: z
     .object({
       needsInput: eventSettings(true),
