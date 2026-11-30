@@ -18,7 +18,10 @@ export function SettingsTabBar<Id extends string>(props: {
   const { tabs, current, onSelect, theme, layout } = props;
   const { colors } = theme;
   return (
-    <View accessibilityRole="tablist" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+    <View
+      accessibilityRole="tablist"
+      style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 32 }}
+    >
       {tabs.map(({ id, title, icon }) => {
         const active = id === current;
         return (
