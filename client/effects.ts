@@ -67,13 +67,13 @@ export function createEffects(client: PluginClientContext, shared: AlertsWindow,
       try {
         return await client.rpc(claimWindowRpc, { clientId, token });
       } catch {
-        return { claimed: false, reason: "helper-failed" };
+        return { ok: false, reason: "helper-failed" } as const;
       } finally {
         restore();
       }
     },
     showFloating: (input) =>
-      client.rpc(showFloatingRpc, input).catch(() => ({ shown: false, reason: "helper-failed" }) as const),
+      client.rpc(showFloatingRpc, input).catch(() => ({ ok: false, reason: "helper-failed" }) as const),
     openClickStream(onClick, onClosed) {
       const handle = client.subscribe(floatingClicksSubscription, { clientId }, onClick, { onClosed });
       return { ready: handle.ready, release: () => handle() };

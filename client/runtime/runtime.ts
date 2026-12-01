@@ -4,7 +4,7 @@ import {
 } from "./attention";
 import { chimeBase64 } from "./chimes";
 import type {
-  ClaimWindowResult, ElectAlertInput, FloatingClick, FloatingFailure, LoadSoundResult, ReportClientInput, ShowFloatingInput, ShowFloatingResult, SoundError,
+  ElectAlertInput, FloatingClick, FloatingFailure, FloatingOutcome, LoadSoundResult, ReportClientInput, ShowFloatingInput, SoundError,
 } from "../../shared/contracts";
 import { createHostObserver, type AgentInfo, type HostSummary, type ResolveApi } from "./observer";
 import { isSilentPlan, planAlert, type AlertPlan, type AlertSource } from "./routing";
@@ -36,8 +36,8 @@ export interface AlertsRuntimeDeps {
   readSettings(): Promise<AlertSettings | null>;
   loadSound(path: string): Promise<LoadSoundResult>;
   playAudio(input: { base64: string; mimeType: string }): Promise<void>;
-  claimWindow(): Promise<ClaimWindowResult>;
-  showFloating(input: ShowFloatingInput): Promise<ShowFloatingResult>;
+  claimWindow(): Promise<FloatingOutcome>;
+  showFloating(input: ShowFloatingInput): Promise<FloatingOutcome>;
   openClickStream(onClick: (click: FloatingClick) => void, onClosed: () => void): ClickStream;
   desktopPlatform(): string | null;
   isWindowFocused(): boolean;
@@ -232,8 +232,8 @@ class Runtime {
       const result = await this.deps.claimWindow();
       if (this.disposed) return "helper-failed";
       if (this.session !== current) return "no-click-stream";
-      current.claimed = result.claimed;
-      return result.claimed ? null : result.reason ?? "helper-failed";
+      current.claimed = result.ok;
+      return result.ok ? null : result.reason;
     } catch {
       return "helper-failed";
     }
@@ -267,10 +267,9 @@ class Runtime {
     try {
       const result = await this.deps.showFloating({ ...request, clientId: this.deps.clientId });
       if (this.disposed) return "helper-failed";
-      if (result.shown) return null;
-      const reason = result.reason ?? "helper-failed";
-      this.resetAfterFailure(reason, attempted);
-      return reason;
+      if (result.ok) return null;
+      this.resetAfterFailure(result.reason, attempted);
+      return result.reason;
     } catch {
       return "helper-failed";
     }

@@ -43,8 +43,8 @@ function fixture() {
     readSettings: vi.fn<AlertsRuntimeDeps["readSettings"]>().mockResolvedValue(AlertSettingsSchema.parse({})),
     loadSound: vi.fn<AlertsRuntimeDeps["loadSound"]>().mockResolvedValue(goodSound),
     playAudio: vi.fn<AlertsRuntimeDeps["playAudio"]>().mockResolvedValue(undefined),
-    claimWindow: vi.fn<AlertsRuntimeDeps["claimWindow"]>().mockResolvedValue({ claimed: true }),
-    showFloating: vi.fn<AlertsRuntimeDeps["showFloating"]>().mockResolvedValue({ shown: true }),
+    claimWindow: vi.fn<AlertsRuntimeDeps["claimWindow"]>().mockResolvedValue({ ok: true }),
+    showFloating: vi.fn<AlertsRuntimeDeps["showFloating"]>().mockResolvedValue({ ok: true }),
     openClickStream: vi.fn<AlertsRuntimeDeps["openClickStream"]>((click, closed) => {
       callbacks.push({ click, closed });
       return { ready: Promise.resolve(), release };
@@ -165,7 +165,7 @@ it("makes one stream and claim for simultaneous alerts", async () => {
 it("falls back after helper failure and retries floating on the next alert", async () => {
   const { deps, start, alert } = fixture();
   deps.desktopPlatform.mockReturnValue("win32");
-  deps.showFloating.mockResolvedValueOnce({ shown: false, reason: "helper-failed" });
+  deps.showFloating.mockResolvedValueOnce({ ok: false, reason: "helper-failed" });
   start();
   await alert();
   await alert();
@@ -188,13 +188,13 @@ it("falls back after an RPC rejection and retries on the next alert", async () =
 it("drops a floating acknowledgement that arrives after disposal", async () => {
   const { deps, start, alert } = fixture();
   deps.desktopPlatform.mockReturnValue("win32");
-  const show = deferred<{ shown: false; reason: "no-window" }>();
+  const show = deferred<{ ok: false; reason: "no-window" }>();
   deps.showFloating.mockReturnValueOnce(show.promise);
   const runtime = start();
   await alert();
   expect(deps.showFloating).toHaveBeenCalledOnce();
   runtime.dispose();
-  show.resolve({ shown: false, reason: "no-window" });
+  show.resolve({ ok: false, reason: "no-window" });
   await vi.advanceTimersByTimeAsync(0);
   expect(deps.showToast).not.toHaveBeenCalled();
 });
@@ -217,7 +217,7 @@ it("reopens after a closed stream and navigates only for clicks with a target", 
 it("claims again after an alert gets no-window", async () => {
   const { deps, start, alert } = fixture();
   deps.desktopPlatform.mockReturnValue("win32");
-  deps.showFloating.mockResolvedValueOnce({ shown: false, reason: "no-window" });
+  deps.showFloating.mockResolvedValueOnce({ ok: false, reason: "no-window" });
   start();
   await alert();
   await alert();
@@ -229,7 +229,7 @@ it("claims again after an alert gets no-window", async () => {
 it.each(["no-window", "no-click-stream"] as const)("a second floating test recovers from %s", async (reason) => {
   const { deps, start } = fixture();
   deps.desktopPlatform.mockReturnValue("win32");
-  deps.showFloating.mockResolvedValueOnce({ shown: false, reason });
+  deps.showFloating.mockResolvedValueOnce({ ok: false, reason });
   const runtime = start();
   expect(await runtime.testFloating()).toEqual({ ok: false, reason });
   expect(await runtime.testFloating()).toEqual({ ok: true });
@@ -316,9 +316,9 @@ it("reports test toast and floating failures with their reason", async () => {
   expect(await runtime.testToast()).toEqual({ ok: false, reason: "no-toast-surface" });
   expect(await runtime.testToast()).toEqual({ ok: true });
   const reason: FloatingFailure = "helper-failed";
-  deps.claimWindow.mockResolvedValueOnce({ claimed: false, reason });
+  deps.claimWindow.mockResolvedValueOnce({ ok: false, reason });
   expect(await runtime.testFloating()).toEqual({ ok: false, reason });
-  deps.showFloating.mockResolvedValueOnce({ shown: false });
+  deps.showFloating.mockResolvedValueOnce({ ok: false, reason: "helper-failed" });
   expect(await runtime.testFloating()).toEqual({ ok: false, reason: "helper-failed" });
 });
 

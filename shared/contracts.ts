@@ -13,18 +13,19 @@ export const FLOATING_FAILURES = [
   "invalid-theme",
 ] as const;
 export type FloatingFailure = (typeof FLOATING_FAILURES)[number];
+export const FloatingFailureSchema = z.enum(FLOATING_FAILURES);
+export const FloatingOutcomeSchema = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true) }),
+  z.object({ ok: z.literal(false), reason: FloatingFailureSchema }),
+]);
+export type FloatingOutcome = z.infer<typeof FloatingOutcomeSchema>;
 
 const ClientIdSchema = z.string().min(1);
 
-export const ClaimWindowResultSchema = z.object({
-  claimed: z.boolean(),
-  reason: z.enum(FLOATING_FAILURES).optional(),
-});
-export type ClaimWindowResult = z.infer<typeof ClaimWindowResultSchema>;
 export const claimWindowRpc = defineRpc({
   name: "alerts.claim-window",
   input: z.object({ clientId: ClientIdSchema, token: z.string().min(8) }),
-  output: ClaimWindowResultSchema,
+  output: FloatingOutcomeSchema,
 });
 
 export const ShowFloatingInputSchema = z.object({
@@ -36,15 +37,10 @@ export const ShowFloatingInputSchema = z.object({
   maxCards: z.number().int().min(1).max(6),
 });
 export type ShowFloatingInput = z.infer<typeof ShowFloatingInputSchema>;
-export const ShowFloatingResultSchema = z.object({
-  shown: z.boolean(),
-  reason: z.enum(FLOATING_FAILURES).optional(),
-});
-export type ShowFloatingResult = z.infer<typeof ShowFloatingResultSchema>;
 export const showFloatingRpc = defineRpc({
   name: "alerts.show-floating",
   input: ShowFloatingInputSchema,
-  output: ShowFloatingResultSchema,
+  output: FloatingOutcomeSchema,
 });
 
 export const FloatingClickSchema = z.object({

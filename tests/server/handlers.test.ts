@@ -42,18 +42,18 @@ function fixture(supported = true) {
 
 it("returns the appropriate reason when a card cannot be shown", async () => {
   const unsupported = fixture(false);
-  expect(await unsupported.claim()).toEqual({ claimed: false, reason: "unsupported-platform" });
-  expect(await unsupported.handlers.show(input)).toEqual({ shown: false, reason: "unsupported-platform" });
+  expect(await unsupported.claim()).toEqual({ ok: false, reason: "unsupported-platform" });
+  expect(await unsupported.handlers.show(input)).toEqual({ ok: false, reason: "unsupported-platform" });
   const { driver, handlers, claim, subscribe } = fixture();
-  expect(await handlers.show(input)).toEqual({ shown: false, reason: "no-click-stream" });
+  expect(await handlers.show(input)).toEqual({ ok: false, reason: "no-click-stream" });
   subscribe();
-  expect(await handlers.show(input)).toEqual({ shown: false, reason: "no-window" });
+  expect(await handlers.show(input)).toEqual({ ok: false, reason: "no-window" });
   driver.capture.mockResolvedValueOnce({ ok: false, reason: "helper-failed" });
-  expect(await claim()).toEqual({ claimed: false, reason: "helper-failed" });
-  expect(await claim()).toEqual({ claimed: true });
-  expect(await handlers.show({ ...input, theme: { ...input.theme, accent: "red" } })).toEqual({ shown: false, reason: "invalid-theme" });
+  expect(await claim()).toEqual({ ok: false, reason: "helper-failed" });
+  expect(await claim()).toEqual({ ok: true });
+  expect(await handlers.show({ ...input, theme: { ...input.theme, accent: "red" } })).toEqual({ ok: false, reason: "invalid-theme" });
   driver.show.mockResolvedValueOnce(false);
-  expect(await handlers.show(input)).toEqual({ shown: false, reason: "helper-failed" });
+  expect(await handlers.show(input)).toEqual({ ok: false, reason: "helper-failed" });
 });
 
 it("shows with the claimed handle and isolates routes for clients sharing a card id", async () => {
@@ -67,8 +67,8 @@ it("shows with the claimed handle and isolates routes for clients sharing a card
     events.emit("click", card.key);
     return true;
   });
-  expect(await handlers.show(input)).toEqual({ shown: true });
-  expect(await handlers.show({ ...input, clientId: "second" })).toEqual({ shown: true });
+  expect(await handlers.show(input)).toEqual({ ok: true });
+  expect(await handlers.show({ ...input, clientId: "second" })).toEqual({ ok: true });
   const [a, b] = driver.show.mock.calls.map(([card]) => card);
   expect(a).toMatchObject({ activate: "123", colors: { surface: "#FF222222" } });
   expect(b.activate).toBe("789");
@@ -94,7 +94,7 @@ it("drops routes on failed show, dismissal, and helper exit without dropping the
   events.emit("exit");
   events.emit("click", key(2));
   expect(sub.push).not.toHaveBeenCalled();
-  expect(await handlers.show(input)).toEqual({ shown: true });
+  expect(await handlers.show(input)).toEqual({ ok: true });
   expect(driver.show.mock.calls[3][0].activate).toBe("123");
 });
 
@@ -103,7 +103,7 @@ it("dismisses outstanding routes on abort, including a still-pending show", asyn
   const sub = subscribe();
   await claim();
   await handlers.show(input);
-  let resolve!: (shown: boolean) => void;
+  let resolve!: (result: boolean) => void;
   driver.show.mockImplementationOnce((_card: HelperCard) => new Promise((done) => { resolve = done; }));
   const pending = handlers.show(input);
   sub.controller.abort();
@@ -111,9 +111,9 @@ it("dismisses outstanding routes on abort, including a still-pending show", asyn
   expect(driver.dismiss.mock.calls).toEqual(keys.map((key) => [key]));
   for (const key of keys) events.emit("click", key);
   resolve(true);
-  expect(await pending).toEqual({ shown: false, reason: "helper-failed" });
+  expect(await pending).toEqual({ ok: false, reason: "helper-failed" });
   expect(sub.push).not.toHaveBeenCalled();
-  expect(await handlers.show(input)).toEqual({ shown: false, reason: "no-click-stream" });
+  expect(await handlers.show(input)).toEqual({ ok: false, reason: "no-click-stream" });
 });
 
 it("returns a workspace target in the click event", async () => {

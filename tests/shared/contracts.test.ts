@@ -26,6 +26,13 @@ it("parses both sound outcomes", () => {
   expect(loadSoundRpc.output.parse({ ok: false, error: "not-found" })).toEqual({ ok: false, error: "not-found" });
 });
 
+it("parses both floating outcomes and rejects a failure without a reason", () => {
+  expect(claimWindowRpc.output.parse({ ok: true })).toEqual({ ok: true });
+  expect(showFloatingRpc.output.parse({ ok: false, reason: "no-window" })).toEqual({ ok: false, reason: "no-window" });
+  expect(claimWindowRpc.output.safeParse({ ok: false }).success).toBe(false);
+  expect(showFloatingRpc.output.safeParse({ ok: false, reason: "mystery" }).success).toBe(false);
+});
+
 it("parses agent, workspace and missing targets and rejects a target without a type", () => {
   const agent = { type: "agent", hostId: "h", agentId: "a", workspaceId: null };
   const workspace = { type: "workspace", hostId: "h", workspaceId: "w" };
