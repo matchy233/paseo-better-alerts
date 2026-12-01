@@ -5,12 +5,14 @@ import type { HostSummary } from "../shared/observer";
 import { byRank, createPeerRegistry, type Peer, type PeerRegistry } from "../shared/peers";
 import { sameComposer } from "../shared/routing";
 import type { FloatingSurface } from "../shared/runtime";
+import { copySettings, type SettingsStore } from "../shared/settings-sync";
 
 /** Shared by every copy in the window, including other builds: change the shape only with a new WINDOW_KEY. */
 export interface WindowPeer extends Peer, FloatingSurface {
   syncRole(): void;
   setHosts(hosts: readonly HostSummary[]): void;
   composers(selector: PluginComposerSelector): readonly PluginComposer[];
+  settings: SettingsStore;
 }
 
 export interface AlertsWindow {
@@ -46,6 +48,13 @@ export function publishHosts(shared: AlertsWindow, hosts: readonly HostSummary[]
 
 export function floatingPeers(shared: AlertsWindow, self: WindowPeer): WindowPeer[] {
   return byRank(shared.registry.peers()).filter((peer) => peer !== self);
+}
+
+/** Keeps a follower's rules in step, so it alerts the same way if it takes over. */
+export async function followLeaderSettings(shared: AlertsWindow, self: WindowPeer): Promise<boolean> {
+  const leader = shared.registry.leader();
+  if (!leader || leader === self) return false;
+  return copySettings(leader.settings, self.settings);
 }
 
 export function composerFor(shared: AlertsWindow, agentId: string): PluginComposer | undefined {

@@ -2,12 +2,14 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { JUMP_SCREEN_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
 import { createAlertsRuntime, type AlertsRuntime } from "../shared/runtime";
 import { addAlertCommands } from "./commands";
-import { createEffects } from "./effects";
+import { createEffects, createSettingsStore } from "./effects";
 import { createJumpScreen } from "./jump-screen";
 import { createSettingsScreen } from "./settings-screen";
 import { createSidebarItem } from "./sidebar-item";
 import { clearToastCards } from "./web";
-import { alertsWindow, joinWindow, type WindowPeer } from "./window";
+import { alertsWindow, followLeaderSettings, joinWindow, type WindowPeer } from "./window";
+
+const SETTINGS_FOLLOW_MS = 5000;
 
 export function contributeAlerts(client: PluginClientContext): () => void {
   const shared = alertsWindow();
@@ -18,11 +20,16 @@ export function contributeAlerts(client: PluginClientContext): () => void {
     setHosts: (hosts) => runtime?.setHosts(hosts),
     composers: (selector) => client.composers(selector),
     showFloating: async (request) => runtime?.showFloatingHere(request) ?? "helper-failed",
+    settings: createSettingsStore(client),
   };
   const { deps, pendingJump } = createEffects(client, shared, self);
   const created = createAlertsRuntime(deps);
   runtime = created;
   const leaveWindow = joinWindow(shared, self);
+  let following: Promise<unknown> | null = null;
+  const followTimer = setInterval(() => {
+    following ??= followLeaderSettings(shared, self).finally(() => { following = null; });
+  }, SETTINGS_FOLLOW_MS);
   const removers = [
     client.addSettingsScreen({
       id: SETTINGS_SCREEN_ID,
@@ -44,6 +51,7 @@ export function contributeAlerts(client: PluginClientContext): () => void {
   ];
   return () => {
     for (const remove of removers) void remove();
+    clearInterval(followTimer);
     leaveWindow();
     created.dispose();
     clearToastCards();

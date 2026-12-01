@@ -6,6 +6,7 @@ import {
 } from "../shared/contracts";
 import { leads } from "../shared/peers";
 import type { AlertsRuntimeDeps } from "../shared/runtime";
+import type { SettingsStore } from "../shared/settings-sync";
 import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
 import { desktopPlatform, isWindowFocused, markWindowTitle, onWindowUse, showToastCard } from "./web";
@@ -14,6 +15,28 @@ import { composerFor, floatingPeers, isAgentFocused, type AlertsWindow, type Win
 const randomId = (prefix: string) =>
   `${prefix}${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
 
+export function createSettingsStore(client: PluginClientContext): SettingsStore {
+  const rpc = settingsRpc(SETTINGS_ID);
+  return {
+    async read() {
+      try {
+        const result = await client.rpc(rpc.read, {});
+        const parsed = AlertSettingsSchema.safeParse(result.status === "ready" ? result.values : undefined);
+        return { revision: result.revision, values: parsed.success ? parsed.data : null };
+      } catch {
+        return null;
+      }
+    },
+    async write(revision, values) {
+      try {
+        return (await client.rpc(rpc.write, { revision, values })).status === "saved";
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
 export function createEffects(client: PluginClientContext, shared: AlertsWindow, self: WindowPeer) {
   const pendingJump: PendingJump = { target: null };
   const clientId = randomId("c");
@@ -21,16 +44,7 @@ export function createEffects(client: PluginClientContext, shared: AlertsWindow,
   const deps: AlertsRuntimeDeps = {
     clientId,
     resolveApi: getPaseoClient,
-    async readSettings() {
-      try {
-        const result = await client.rpc(settingsRpc(SETTINGS_ID).read, {});
-        if (result.status !== "ready") return null;
-        const parsed = AlertSettingsSchema.safeParse(result.values);
-        return parsed.success ? parsed.data : null;
-      } catch {
-        return null;
-      }
-    },
+    readSettings: async () => (await self.settings.read())?.values ?? null,
     loadSound: (path) =>
       client.rpc(loadSoundRpc, { path }).catch(() => ({ ok: false, error: "read-failed" }) as const),
     playAudio: (input) => client.playAudio(input),
