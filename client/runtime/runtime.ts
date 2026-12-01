@@ -62,7 +62,7 @@ export interface SoundOutcome {
 }
 export type TestOutcome =
   | { ok: true }
-  | { ok: false; reason: FloatingFailure | "not-desktop" | "no-theme" | "no-toast-surface" };
+  | { ok: false; reason: FloatingFailure | "no-theme" | "no-toast-surface" };
 
 export interface AlertsRuntime {
   setHosts(hosts: readonly HostSummary[]): void;
@@ -446,7 +446,7 @@ class Runtime {
   }
 
   async testFloating(): Promise<TestOutcome> {
-    if (this.deps.desktopPlatform() !== "win32") return { ok: false, reason: "not-desktop" };
+    if (this.deps.desktopPlatform() !== "win32") return { ok: false, reason: "unsupported-platform" };
     const theme = this.deps.theme();
     if (!theme) return { ok: false, reason: "no-theme" };
     const settings = await this.sampleSettings();

@@ -78,7 +78,6 @@ const SOUND_ERROR_TEXT: Record<SoundError, string> = {
 };
 
 export const TEST_FAILURE_TEXT: Record<Exclude<TestOutcome, { ok: true }>["reason"], string> = {
-  "not-desktop": "Floating cards need Paseo Desktop on Windows.",
   "unsupported-platform": "Floating cards need Paseo Desktop on Windows.",
   "no-theme": "The theme is not known yet. Keep the Alerts row visible in the sidebar.",
   "no-toast-surface": "No toast surface is available in this app.",

@@ -306,7 +306,7 @@ it("reports built-in, custom, file and player outcomes", async () => {
 it("reports test toast and floating failures with their reason", async () => {
   const { deps, start } = fixture();
   const runtime = start();
-  expect(await runtime.testFloating()).toEqual({ ok: false, reason: "not-desktop" });
+  expect(await runtime.testFloating()).toEqual({ ok: false, reason: "unsupported-platform" });
   deps.desktopPlatform.mockReturnValue("win32");
   deps.theme.mockReturnValue(null);
   expect(await runtime.testToast()).toEqual({ ok: false, reason: "no-theme" });
