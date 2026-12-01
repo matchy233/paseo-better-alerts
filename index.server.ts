@@ -2,6 +2,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { createFloatingDriver } from "./server/floating/driver";
 import { createElection, createElectionHandlers } from "./server/election";
 import { createAlertHandlers } from "./server/handlers";
+import { localDaemonKey } from "./server/identity";
 import { createSoundLoader } from "./server/sound-file";
 import {
   claimWindowRpc, electAlertRpc, floatingClicksSubscription, loadSoundRpc, presenceSubscription, reportClientRpc, showFloatingRpc,
@@ -16,7 +17,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(claimWindowRpc, handlers.claim);
   server.handle(showFloatingRpc, handlers.show);
   server.handle(floatingClicksSubscription, handlers.subscribe);
-  const election = createElectionHandlers(createElection());
+  const election = createElectionHandlers(createElection(), localDaemonKey());
   server.handle(presenceSubscription, election.presence);
   server.handle(reportClientRpc, election.report);
   server.handle(electAlertRpc, election.elect);

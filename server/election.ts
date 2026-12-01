@@ -72,16 +72,16 @@ export function createElection(): Election {
 }
 
 export interface PresenceContext {
-  push(event: Record<string, never>): Promise<void>;
+  push(event: { key: string }): Promise<void>;
   signal: AbortSignal;
 }
 
-export function createElectionHandlers(election: Election) {
+export function createElectionHandlers(election: Election, key: string) {
   return {
     presence({ clientId }: { clientId: string }, context: PresenceContext): void {
       // Must return nothing: stock closes a subscription whose handler returns a promise once it settles.
       election.attach(clientId, context.signal);
-      void context.push({}).catch(() => {});
+      void context.push({ key }).catch(() => {});
     },
     report(input: ReportClientInput): Record<string, never> {
       election.report(input);

@@ -167,12 +167,12 @@ describe("election", () => {
 describe("election handlers", () => {
   it("registers the client and pushes one event per registration", () => {
     const election = createElection();
-    const handlers = createElectionHandlers(election);
+    const handlers = createElectionHandlers(election, "k1");
     const push = vi.fn().mockResolvedValue(undefined);
     const signal = new AbortController().signal;
     expect(handlers.presence({ clientId: "a" }, { push, signal })).toBeUndefined();
     handlers.presence({ clientId: "a" }, { push, signal });
-    expect(push.mock.calls).toEqual([[{}], [{}]]);
+    expect(push.mock.calls).toEqual([[{ key: "k1" }], [{ key: "k1" }]]);
     expect(handlers.report({ clientId: "a", used: true, hostIds: ["h"] })).toEqual({});
     expect(handlers.elect({ clientId: "a", hostId: "h" })).toEqual({ alert: true });
     expect(handlers.elect({ clientId: "b", hostId: "h" })).toEqual({ alert: false });
@@ -181,7 +181,7 @@ describe("election handlers", () => {
   it("swallows a rejected push", async () => {
     const unhandled = vi.fn();
     process.on("unhandledRejection", unhandled);
-    const handlers = createElectionHandlers(createElection());
+    const handlers = createElectionHandlers(createElection(), "k1");
     handlers.presence({ clientId: "a" }, { push: () => Promise.reject(new Error("gone")), signal: new AbortController().signal });
     await new Promise((resolve) => setTimeout(resolve, 10));
     process.off("unhandledRejection", unhandled);

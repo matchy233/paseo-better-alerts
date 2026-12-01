@@ -87,7 +87,7 @@ export const loadSoundRpc = defineRpc({
 export const presenceSubscription = defineSubscription({
   name: "alerts.presence",
   input: z.object({ clientId: ClientIdSchema }),
-  event: z.object({}),
+  event: z.object({ key: z.string().min(1).optional() }),
 });
 
 export const ReportClientInputSchema = z.object({
