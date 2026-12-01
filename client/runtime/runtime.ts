@@ -1,69 +1,17 @@
-import { floatingThemeFor, type AgentTarget, type AlertCard, type AlertTarget, type AlertThemeColors, type FloatingTheme } from "../../shared/alerts";
+import { floatingThemeFor, type AlertCard, type AlertThemeColors } from "../../shared/alerts";
 import {
   attentionTarget, describeAlert, describeTerminalAlert, sampleCard, signalKind, signalWorkspaceId, type AlertSignal,
 } from "./attention";
 import { chimeBase64 } from "./chimes";
-import type {
-  ElectAlertInput, FloatingClick, FloatingFailure, FloatingOutcome, LoadSoundResult, ReportClientInput, ShowFloatingInput, SoundError,
-} from "../../shared/contracts";
+import type { FloatingFailure, LoadSoundResult, SoundError } from "../../shared/contracts";
 import { createFloatingSession, type FloatingSession } from "./floating-session";
-import { createHostObserver, type AgentInfo, type HostObserver, type HostSummary, type ResolveApi } from "./observer";
+import { createHostObserver, type AgentInfo, type HostObserver, type HostSummary } from "./observer";
 import { createPresence, type Presence } from "./presence";
 import { isSilentPlan, planAlert, type AlertPlan, type AlertSource } from "./routing";
-import { AlertSettingsSchema, type AlertKind, type AlertSettings, type FloatingCorner } from "../../shared/settings";
+import { AlertSettingsSchema, type AlertKind, type AlertSettings } from "../../shared/settings";
+import type { AlertsRuntimeDeps, FloatingRequest, FloatingSurface, ToastCardRequest } from "./ports";
 
-export interface ToastCardRequest {
-  card: AlertCard;
-  theme: FloatingTheme;
-  corner: FloatingCorner;
-  durationMs: number;
-  maxCards: number;
-  onPress(): void;
-}
-
-export type FloatingRequest = Omit<ShowFloatingInput, "clientId">;
-
-export interface FloatingSurface {
-  showFloating(request: FloatingRequest): Promise<FloatingFailure | null>;
-}
-
-export interface StreamHandle {
-  ready: Promise<void>;
-  release(): void;
-}
-
-export interface PresencePort {
-  openPresence(onAttached: (key: string | null) => void, onClosed: () => void): StreamHandle;
-  reportClient(input: ReportClientInput): Promise<void>;
-  electAlert(input: ElectAlertInput): Promise<boolean>;
-  isWindowFocused(): boolean;
-  onWindowUse(listener: () => void): () => void;
-  rankChanged(): void;
-}
-export interface FloatingPort {
-  claimWindow(): Promise<FloatingOutcome>;
-  showFloating(input: ShowFloatingInput): Promise<FloatingOutcome>;
-  openClickStream(onClick: (click: FloatingClick) => void, onClosed: () => void): StreamHandle;
-  openTarget(target: AlertTarget): void;
-}
-export interface SoundPort {
-  loadSound(path: string): Promise<LoadSoundResult>;
-  playAudio(input: { base64: string; mimeType: string }): Promise<void>;
-}
-export interface SurfacePort {
-  theme(): AlertThemeColors | null;
-  showToast(request: ToastCardRequest): boolean;
-  isAgentFocused(target: AgentTarget): boolean;
-  desktopPlatform(): string | null;
-}
-export type AlertsRuntimeDeps = PresencePort & FloatingPort & SoundPort & SurfacePort & {
-  clientId: string;
-  resolveApi: ResolveApi;
-  readSettings(): Promise<AlertSettings | null>;
-  isLeader(): boolean;
-  /** The window's other copies, best first; each shows cards through its own daemon. */
-  floatingPeers(): readonly FloatingSurface[];
-};
+export type { AlertsRuntimeDeps, FloatingRequest, FloatingSurface } from "./ports";
 
 export interface SoundOutcome {
   played: "custom" | "builtin" | "none";

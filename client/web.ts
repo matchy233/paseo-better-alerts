@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 import { ALERT_GLYPH, type FloatingTheme } from "../shared/alerts";
-import type { ToastCardRequest } from "./runtime/runtime";
+import type { ToastCardRequest } from "./runtime/ports";
 
 // This plugin typechecks without the DOM library. Declare only what this module uses.
 interface DomEvent {

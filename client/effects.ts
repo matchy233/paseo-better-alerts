@@ -5,7 +5,8 @@ import {
   claimWindowRpc, electAlertRpc, floatingClicksSubscription, loadSoundRpc, presenceSubscription, reportClientRpc, showFloatingRpc,
 } from "../shared/contracts";
 import { leads } from "./runtime/peers";
-import type { AlertsRuntime, AlertsRuntimeDeps } from "./runtime/runtime";
+import type { AlertsRuntimeDeps } from "./runtime/ports";
+import type { AlertsRuntime } from "./runtime/runtime";
 import type { SettingsStore } from "./runtime/settings-sync";
 import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";

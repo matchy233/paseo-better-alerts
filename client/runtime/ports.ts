@@ -1,0 +1,59 @@
+import type { AgentTarget, AlertCard, AlertTarget, AlertThemeColors, FloatingTheme } from "../../shared/alerts";
+import type {
+  ElectAlertInput, FloatingClick, FloatingFailure, FloatingOutcome, LoadSoundResult, ReportClientInput, ShowFloatingInput,
+} from "../../shared/contracts";
+import type { AlertSettings, FloatingCorner } from "../../shared/settings";
+import type { ResolveApi } from "./observer";
+
+export interface ToastCardRequest {
+  card: AlertCard;
+  theme: FloatingTheme;
+  corner: FloatingCorner;
+  durationMs: number;
+  maxCards: number;
+  onPress(): void;
+}
+
+export type FloatingRequest = Omit<ShowFloatingInput, "clientId">;
+
+export interface FloatingSurface {
+  showFloating(request: FloatingRequest): Promise<FloatingFailure | null>;
+}
+
+export interface StreamHandle {
+  ready: Promise<void>;
+  release(): void;
+}
+
+export interface PresencePort {
+  openPresence(onAttached: (key: string | null) => void, onClosed: () => void): StreamHandle;
+  reportClient(input: ReportClientInput): Promise<void>;
+  electAlert(input: ElectAlertInput): Promise<boolean>;
+  isWindowFocused(): boolean;
+  onWindowUse(listener: () => void): () => void;
+  rankChanged(): void;
+}
+export interface FloatingPort {
+  claimWindow(): Promise<FloatingOutcome>;
+  showFloating(input: ShowFloatingInput): Promise<FloatingOutcome>;
+  openClickStream(onClick: (click: FloatingClick) => void, onClosed: () => void): StreamHandle;
+  openTarget(target: AlertTarget): void;
+}
+export interface SoundPort {
+  loadSound(path: string): Promise<LoadSoundResult>;
+  playAudio(input: { base64: string; mimeType: string }): Promise<void>;
+}
+export interface SurfacePort {
+  theme(): AlertThemeColors | null;
+  showToast(request: ToastCardRequest): boolean;
+  isAgentFocused(target: AgentTarget): boolean;
+  desktopPlatform(): string | null;
+}
+export type AlertsRuntimeDeps = PresencePort & FloatingPort & SoundPort & SurfacePort & {
+  clientId: string;
+  resolveApi: ResolveApi;
+  readSettings(): Promise<AlertSettings | null>;
+  isLeader(): boolean;
+  /** The window's other copies, best first; each shows cards through its own daemon. */
+  floatingPeers(): readonly FloatingSurface[];
+};

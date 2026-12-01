@@ -1,5 +1,5 @@
 import type { FloatingFailure, ShowFloatingInput } from "../../shared/contracts";
-import type { FloatingPort, StreamHandle } from "./runtime";
+import type { FloatingPort, StreamHandle } from "./ports";
 
 interface ClickSession {
   stream?: StreamHandle;

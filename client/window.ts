@@ -4,7 +4,7 @@ import type { AlertThemeColors } from "../shared/alerts";
 import type { HostSummary } from "./runtime/observer";
 import { byRank, createPeerRegistry, leads, type Peer, type PeerRegistry } from "./runtime/peers";
 import { sameComposer } from "./runtime/routing";
-import type { FloatingSurface } from "./runtime/runtime";
+import type { FloatingSurface } from "./runtime/ports";
 import { copySettings, type SettingsStore } from "./runtime/settings-sync";
 
 /** Shared by every copy in the window, including other builds: change the shape only with a new WINDOW_KEY. */

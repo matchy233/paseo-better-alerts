@@ -1,4 +1,4 @@
-import type { PresencePort, StreamHandle } from "./runtime";
+import type { PresencePort, StreamHandle } from "./ports";
 
 export const USE_REPORT_INTERVAL_MS = 5000;
 
