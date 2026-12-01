@@ -3,6 +3,7 @@ import { SettingsAction, SettingsCard, SettingsSection } from "@getpaseo/plugin/
 import { useEffect, type ComponentType } from "react";
 import { View } from "react-native";
 import type { AlertTarget } from "../shared/alerts";
+import { AgentIdSchema, HostIdSchema, WorkspaceIdSchema } from "../shared/ids";
 
 export interface PendingJump {
   target: AlertTarget | null;
@@ -21,19 +22,24 @@ export interface JumpFallback {
 }
 
 export function jumpFallback(params: PluginScreenParams): JumpFallback {
-  const { hostId } = params;
+  const hostId = HostIdSchema.safeParse(params.hostId);
   if (params.workspaceId) {
+    const workspaceId = WorkspaceIdSchema.safeParse(params.workspaceId);
     return {
       title: "Open workspace",
       label: `Workspace ${params.workspaceId}`,
-      target: hostId ? { type: "workspace", hostId, workspaceId: params.workspaceId } : null,
+      target: hostId.success && workspaceId.success
+        ? { type: "workspace", hostId: hostId.data, workspaceId: workspaceId.data }
+        : null,
     };
   }
-  const agentId = params.agentId ?? "";
+  const agentId = AgentIdSchema.safeParse(params.agentId ?? "");
   return {
     title: "Open agent",
-    label: `Agent ${agentId}`,
-    target: hostId && agentId ? { type: "agent", hostId, agentId, workspaceId: null } : null,
+    label: `Agent ${params.agentId ?? ""}`,
+    target: hostId.success && agentId.success
+      ? { type: "agent", hostId: hostId.data, agentId: agentId.data, workspaceId: null }
+      : null,
   };
 }
 

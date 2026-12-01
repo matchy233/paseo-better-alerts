@@ -3,6 +3,7 @@ import type {
   ElectAlertInput, FloatingClick, FloatingFailure, FloatingOutcome, LoadSoundResult, ReportClientInput, ShowFloatingInput,
 } from "../../shared/contracts";
 import type { AlertSettings, FloatingCorner } from "../../shared/settings";
+import type { ClientId } from "../../shared/ids";
 import type { ResolveApi } from "./observer";
 
 export interface ToastCardRequest {
@@ -50,7 +51,7 @@ export interface SurfacePort {
   desktopPlatform(): string | null;
 }
 export type AlertsRuntimeDeps = PresencePort & FloatingPort & SoundPort & SurfacePort & {
-  clientId: string;
+  clientId: ClientId;
   resolveApi: ResolveApi;
   readSettings(): Promise<AlertSettings | null>;
   isLeader(): boolean;

@@ -1,8 +1,9 @@
 import { expect, it, vi } from "vitest";
 import { createLineDecoder, encodeCommand, toWpfColor } from "../../server/floating/protocol";
+import { captureToken } from "../ids";
 
 it("frames a command with embedded newlines and Unicode", () => {
-  const command = { type: "capture", token: "窗口\n✓" } as const;
+  const command = { type: "capture", token: captureToken("窗口-token\n✓") } as const;
   const line = encodeCommand(command);
   expect(line.split("\n")).toEqual([JSON.stringify(command), ""]);
 });

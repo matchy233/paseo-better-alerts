@@ -6,9 +6,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createFloatingDriver, type HelperCard } from "../../server/floating/driver";
 import { createWindowsDriver } from "../../server/floating/windows-driver";
 import type { HelperEvent } from "../../server/floating/protocol";
+import { captureToken, windowHandle } from "../ids";
 
 const card: HelperCard = {
-  key: "a", activate: "1", glyph: "?", badge: "", title: "", body: "", hostLabel: "",
+  key: "a", activate: windowHandle("1"), glyph: "?", badge: "", title: "", body: "", hostLabel: "",
   colors: { surface: "", border: "", foreground: "", foregroundMuted: "", accent: "" },
   corner: "bottom-right", durationMs: 6000, maxCards: 4,
 };
@@ -41,7 +42,7 @@ afterEach(() => vi.useRealTimers());
 it("does nothing on unsupported platforms", async () => {
   const driver = createFloatingDriver("linux");
   expect(driver.supported).toBe(false);
-  expect(await driver.capture("token")).toEqual({ ok: false, reason: "helper-failed" });
+  expect(await driver.capture(captureToken("token-01"))).toEqual({ ok: false, reason: "helper-failed" });
   expect(await driver.show(card)).toBe(false);
   driver.dismiss(card.key);
   await driver.dispose();
@@ -53,8 +54,8 @@ it("starts once and acknowledges captures, shows, and clicks", async () => {
   const dismissed = vi.fn();
   driver.onClick(click);
   driver.onDismiss(dismissed);
-  const captured = driver.capture("found");
-  const missing = driver.capture("missing");
+  const captured = driver.capture(captureToken("found-01"));
+  const missing = driver.capture(captureToken("missing-01"));
   const shown = driver.show(card);
   const failed = driver.show({ ...card, key: "b" });
   expect(start).toHaveBeenCalledTimes(1);
@@ -62,8 +63,8 @@ it("starts once and acknowledges captures, shows, and clicks", async () => {
   expect(helper.writes).toEqual([]);
   helper.reply({ type: "ready" });
   await vi.advanceTimersByTimeAsync(0);
-  helper.reply({ type: "captured", token: "found", hwnd: "23" });
-  helper.reply({ type: "captured", token: "missing", hwnd: null });
+  helper.reply({ type: "captured", token: captureToken("found-01"), hwnd: windowHandle("23") });
+  helper.reply({ type: "captured", token: captureToken("missing-01"), hwnd: null });
   helper.reply({ type: "shown", key: "a" });
   helper.reply({ type: "failed", key: "b", message: "failed" });
   helper.reply({ type: "clicked", key: "a", activated: true });
@@ -107,7 +108,7 @@ it("cancels one queued key and leaves other queued shows alone", async () => {
 
 it.each(["error", "exit", "timeout"])("retries after startup %s and removes the directory", async (cause) => {
   const { driver, start, children } = fixture();
-  const pending = driver.capture("token");
+  const pending = driver.capture(captureToken("token-01"));
   const [first] = children;
   if (cause === "error") first.emit("error", new Error("spawn"));
   if (cause === "exit") first.emit("exit", 1);
@@ -129,7 +130,7 @@ it("fails waiting calls and notifies listeners on ready exit", async () => {
   const { driver, children } = fixture();
   const exited = vi.fn();
   driver.onExit(exited);
-  const pending = driver.capture("token");
+  const pending = driver.capture(captureToken("token-01"));
   children[0].reply({ type: "ready" });
   await vi.advanceTimersByTimeAsync(0);
   children[0].emit("exit", 1);

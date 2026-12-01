@@ -6,6 +6,7 @@ import type { RpcInput } from "@getpaseo/plugin";
 import { createClickHub } from "./floating/click-hub";
 import type { FloatingDriver } from "./floating/driver";
 import { toWpfColor } from "./floating/protocol";
+import type { ClientId } from "../shared/ids";
 
 function wpfTheme(theme: FloatingTheme): FloatingTheme | null {
   const surface = toWpfColor(theme.surface);
@@ -46,7 +47,7 @@ export function createAlertHandlers(driver: FloatingDriver) {
       return hub.complete(key, shown) ? { ok: true } : { ok: false, reason: "helper-failed" };
     },
 
-    subscribe({ clientId }: { clientId: string }, context: { push: (click: FloatingClick) => Promise<void>; signal: AbortSignal }) {
+    subscribe({ clientId }: { clientId: ClientId }, context: { push: (click: FloatingClick) => Promise<void>; signal: AbortSignal }) {
       hub.attach(clientId, (click) => context.push(click), context.signal);
     },
   };

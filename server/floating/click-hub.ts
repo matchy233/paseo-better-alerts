@@ -1,12 +1,13 @@
 import type { FloatingClick } from "../../shared/contracts";
+import type { ClientId, WindowHandle } from "../../shared/ids";
 import type { FloatingDriver } from "./driver";
 
 type Push = (click: FloatingClick) => Promise<void>;
-type Route = FloatingClick & { clientId: string };
+type Route = FloatingClick & { clientId: ClientId };
 
 export function createClickHub(driver: FloatingDriver) {
-  const handles = new Map<string, string>();
-  const streams = new Map<string, { push: Push }>();
+  const handles = new Map<ClientId, WindowHandle>();
+  const streams = new Map<ClientId, { push: Push }>();
   const routes = new Map<string, Route>();
   let sequence = 0;
 
@@ -20,14 +21,14 @@ export function createClickHub(driver: FloatingDriver) {
   driver.onExit(() => { routes.clear(); });
 
   return {
-    bindWindow(clientId: string, hwnd: string): void {
+    bindWindow(clientId: ClientId, hwnd: WindowHandle): void {
       handles.set(clientId, hwnd);
     },
-    windowFor(clientId: string): string | undefined {
+    windowFor(clientId: ClientId): WindowHandle | undefined {
       return handles.get(clientId);
     },
-    hasStream: (clientId: string) => streams.has(clientId),
-    attach(clientId: string, push: Push, signal: AbortSignal) {
+    hasStream: (clientId: ClientId) => streams.has(clientId),
+    attach(clientId: ClientId, push: Push, signal: AbortSignal) {
       if (signal.aborted) return;
       const stream = { push };
       streams.set(clientId, stream);

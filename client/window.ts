@@ -1,6 +1,7 @@
 import type { PluginComposer, PluginComposerSelector } from "@getpaseo/plugin/client";
 import type { ToastApi } from "@getpaseo/plugin/client/ui";
 import type { AlertThemeColors } from "../shared/alerts";
+import type { AgentId } from "../shared/ids";
 import type { HostSummary } from "./runtime/observer";
 import { byRank, createPeerRegistry, leads, type Peer, type PeerRegistry } from "./runtime/peers";
 import { sameComposer } from "./runtime/routing";
@@ -24,7 +25,7 @@ export interface AlertsWindow {
 }
 
 // Paseo loads one copy of this bundle per host into the same JS realm; only one copy's sidebar row mounts.
-const WINDOW_KEY = Symbol.for("paseo-better-alerts.window.v1");
+const WINDOW_KEY = Symbol.for("paseo-better-alerts.window.v2");
 
 export function alertsWindow(scope: object = globalThis): AlertsWindow {
   const slots = scope as Record<symbol, AlertsWindow | undefined>;
@@ -95,7 +96,7 @@ export async function followLeaderSettings(shared: AlertsWindow, self: WindowPee
   return copySettings(leader.settings, self.settings);
 }
 
-export function composerFor(shared: AlertsWindow, agentId: string): PluginComposer | undefined {
+export function composerFor(shared: AlertsWindow, agentId: AgentId): PluginComposer | undefined {
   for (const peer of shared.registry.peers()) {
     const [composer] = peer.composers({ agentId });
     if (composer) return composer;
@@ -103,7 +104,7 @@ export function composerFor(shared: AlertsWindow, agentId: string): PluginCompos
   return undefined;
 }
 
-export function isAgentFocused(shared: AlertsWindow, agentId: string): boolean {
+export function isAgentFocused(shared: AlertsWindow, agentId: AgentId): boolean {
   return shared.registry.peers().some((peer) =>
     sameComposer(peer.composers({ focused: true }), peer.composers({ agentId })));
 }

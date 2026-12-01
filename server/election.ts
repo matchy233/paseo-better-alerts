@@ -1,22 +1,23 @@
 import type { ElectAlertInput, ReportClientInput } from "../shared/contracts";
+import type { ClientId, HostId } from "../shared/ids";
 
 interface Entry {
   joined: number;
   usedAt: number;
-  hostIds: Set<string>;
+  hostIds: Set<HostId>;
   attachments: number;
 }
 
 export const DETACHED_LIMIT = 64;
 
 export interface Election {
-  attach(clientId: string, signal: AbortSignal): void;
+  attach(clientId: ClientId, signal: AbortSignal): void;
   report(input: ReportClientInput): void;
   elect(input: ElectAlertInput): boolean;
 }
 
-function pickWinner(clients: ReadonlyMap<string, Entry>, hostId: string): string | undefined {
-  let winner: [string, Entry] | undefined;
+function pickWinner(clients: ReadonlyMap<ClientId, Entry>, hostId: HostId): ClientId | undefined {
+  let winner: [ClientId, Entry] | undefined;
   for (const candidate of clients) {
     const entry = candidate[1];
     if (entry.attachments > 0 && entry.hostIds.has(hostId) && (!winner || outranks(entry, winner[1]))) winner = candidate;
@@ -29,7 +30,7 @@ function outranks(entry: Entry, best: Entry): boolean {
   return entry.joined < best.joined;
 }
 
-function forgetOldestDetached(clients: Map<string, Entry>): void {
+function forgetOldestDetached(clients: Map<ClientId, Entry>): void {
   let excess = [...clients.values()].filter((entry) => entry.attachments === 0).length - DETACHED_LIMIT;
   for (const [clientId, entry] of clients) {
     if (excess <= 0) return;
@@ -41,7 +42,7 @@ function forgetOldestDetached(clients: Map<string, Entry>): void {
 
 export function createElection(): Election {
   // Detached entries stay so a window that reconnects keeps its rank.
-  const clients = new Map<string, Entry>();
+  const clients = new Map<ClientId, Entry>();
   let counter = 0;
   return {
     attach(clientId, signal) {
@@ -78,7 +79,7 @@ export interface PresenceContext {
 
 export function createElectionHandlers(election: Election, key: string) {
   return {
-    presence({ clientId }: { clientId: string }, context: PresenceContext): void {
+    presence({ clientId }: { clientId: ClientId }, context: PresenceContext): void {
       // Must return nothing: stock closes a subscription whose handler returns a promise once it settles.
       election.attach(clientId, context.signal);
       void context.push({ key }).catch(() => {});

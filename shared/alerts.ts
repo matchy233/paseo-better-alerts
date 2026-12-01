@@ -1,16 +1,17 @@
 import { z } from "zod";
+import { AgentIdSchema, HostIdSchema, WorkspaceIdSchema } from "./ids";
 import { AlertKindSchema, type AlertKind } from "./settings";
 
 export const AgentTargetSchema = z.object({
   type: z.literal("agent"),
-  hostId: z.string().min(1),
-  agentId: z.string().min(1),
-  workspaceId: z.string().nullable(),
+  hostId: HostIdSchema,
+  agentId: AgentIdSchema,
+  workspaceId: WorkspaceIdSchema.nullable(),
 });
 export const WorkspaceTargetSchema = z.object({
   type: z.literal("workspace"),
-  hostId: z.string().min(1),
-  workspaceId: z.string().min(1),
+  hostId: HostIdSchema,
+  workspaceId: WorkspaceIdSchema,
 });
 export const AlertTargetSchema = z.discriminatedUnion("type", [AgentTargetSchema, WorkspaceTargetSchema]);
 export type AgentTarget = z.infer<typeof AgentTargetSchema>;

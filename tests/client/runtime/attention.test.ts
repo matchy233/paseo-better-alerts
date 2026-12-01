@@ -2,9 +2,10 @@ import { expect, it } from "vitest";
 import {
   AttentionEventSchema, TerminalAttentionEventSchema, describeAlert, describeTerminalAlert, sampleCard, signalKind,
 } from "../../../client/runtime/attention";
+import { agentId, hostId, workspaceId } from "../../ids";
 
-const host = { serverId: "remote", label: "Build host" };
-const event = { agentId: "agent", timestamp: "2026-01-01T00:00:00Z" };
+const host = { hostId: hostId("remote"), label: "Build host" };
+const event = { agentId: agentId("agent"), timestamp: "2026-01-01T00:00:00Z" };
 
 it.each([
   ["finished", "completion", "Completed", "Finished"],
@@ -36,7 +37,7 @@ it.each([
   expect(sampleCard(kind, 1)).toMatchObject({ kind, badge, body, target: null });
 });
 
-const terminal = { terminalId: "t1", cwd: "/repo", workspaceId: "w1", title: "Terminal needs input", body: "build" };
+const terminal = { terminalId: "t1", cwd: "/repo", workspaceId: workspaceId("w1"), title: "Terminal needs input", body: "build" };
 
 it("parses the stock terminal payload and rejects bad ones", () => {
   const stock = { ...terminal, reason: "needs_input", shouldNotify: false, serverId: "s" };
@@ -65,5 +66,5 @@ it("cuts terminal names, falls back for empty fields and drops a missing workspa
   expect(card({ body: "", cwd: "" })).toMatchObject({ title: "Terminal", body: "Command finished" });
   expect(card({ workspaceId: undefined }).target).toBeNull();
   expect(card({ workspaceId: "" }).target).toBeNull();
-  expect(signalKind({ source: "agent", event: { agentId: "a", reason: "error", timestamp: "" } })).toBe("error");
+  expect(signalKind({ source: "agent", event: { agentId: agentId("a"), reason: "error", timestamp: "" } })).toBe("error");
 });

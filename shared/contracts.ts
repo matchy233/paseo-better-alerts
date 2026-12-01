@@ -1,6 +1,7 @@
 import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { AlertCardSchema, AlertTargetSchema, FloatingThemeSchema } from "./alerts";
+import { CaptureTokenSchema, ClientIdSchema, HostIdSchema } from "./ids";
 import { FloatingCornerSchema } from "./settings";
 
 export const MAX_SOUND_BYTES = 1_048_576;
@@ -20,11 +21,9 @@ export const FloatingOutcomeSchema = z.discriminatedUnion("ok", [
 ]);
 export type FloatingOutcome = z.infer<typeof FloatingOutcomeSchema>;
 
-const ClientIdSchema = z.string().min(1);
-
 export const claimWindowRpc = defineRpc({
   name: "alerts.claim-window",
-  input: z.object({ clientId: ClientIdSchema, token: z.string().min(8) }),
+  input: z.object({ clientId: ClientIdSchema, token: CaptureTokenSchema }),
   output: FloatingOutcomeSchema,
 });
 
@@ -89,7 +88,7 @@ export const presenceSubscription = defineSubscription({
 export const ReportClientInputSchema = z.object({
   clientId: ClientIdSchema,
   used: z.boolean(),
-  hostIds: z.array(z.string().min(1)),
+  hostIds: z.array(HostIdSchema),
 });
 export type ReportClientInput = z.infer<typeof ReportClientInputSchema>;
 export const reportClientRpc = defineRpc({
@@ -98,7 +97,7 @@ export const reportClientRpc = defineRpc({
   output: z.object({}),
 });
 
-export const ElectAlertInputSchema = z.object({ clientId: ClientIdSchema, hostId: z.string().min(1) });
+export const ElectAlertInputSchema = z.object({ clientId: ClientIdSchema, hostId: HostIdSchema });
 export type ElectAlertInput = z.infer<typeof ElectAlertInputSchema>;
 export const electAlertRpc = defineRpc({
   name: "alerts.elect",

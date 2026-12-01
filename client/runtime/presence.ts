@@ -1,19 +1,20 @@
 import type { PresencePort, StreamHandle } from "./ports";
+import type { ClientId, HostId } from "../../shared/ids";
 
 export const USE_REPORT_INTERVAL_MS = 5000;
 
 export interface Presence {
-  setOnlineHosts(hostIds: readonly string[]): void;
-  isElected(hostId: string): Promise<boolean>;
+  setOnlineHosts(hostIds: readonly HostId[]): void;
+  isElected(hostId: HostId): Promise<boolean>;
   rank(): string | null;
 }
 
-export function createPresence(input: { port: PresencePort; clientId: string; signal: AbortSignal }): Presence {
+export function createPresence(input: { port: PresencePort; clientId: ClientId; signal: AbortSignal }): Presence {
   const { port, clientId, signal } = input;
   let presence: StreamHandle | null = null;
   let key: string | null = null;
   let onlineHostIds = "";
-  let onlineIds: string[] = [];
+  let onlineIds: HostId[] = [];
   let useTimer: ReturnType<typeof setTimeout> | null = null;
   let usedSinceReport = false;
 
@@ -92,7 +93,7 @@ export function createPresence(input: { port: PresencePort; clientId: string; si
   openPresence();
 
   return {
-    setOnlineHosts(hostIds: readonly string[]): void {
+    setOnlineHosts(hostIds: readonly HostId[]): void {
       onlineIds = [...hostIds];
       const online = [...onlineIds].sort().join(",");
       if (online === onlineHostIds) return;
@@ -100,7 +101,7 @@ export function createPresence(input: { port: PresencePort; clientId: string; si
       report();
     },
 
-    async isElected(hostId: string): Promise<boolean> {
+    async isElected(hostId: HostId): Promise<boolean> {
       try {
         return await port.electAlert({ clientId, hostId });
       } catch {

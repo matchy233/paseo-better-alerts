@@ -2,6 +2,7 @@ import { useHosts, useSettings, type PluginSidebarItemProps } from "@getpaseo/pl
 import { SidebarRow, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, type ComponentType } from "react";
 import type { AlertThemeColors } from "../shared/alerts";
+import { HostIdSchema } from "../shared/ids";
 import { alertSettings } from "../shared/settings";
 import { publishHosts, type AlertsWindow } from "./window";
 
@@ -13,7 +14,10 @@ function usePublishedWindowState(shared: AlertsWindow, theme: AlertThemeColors) 
     shared.toast = toast;
   }, [shared, theme, toast]);
   useEffect(() => {
-    publishHosts(shared, hosts);
+    publishHosts(
+      shared,
+      hosts.map(({ serverId, label, status }) => ({ hostId: HostIdSchema.parse(serverId), label, status })),
+    );
   }, [shared, hosts]);
 }
 

@@ -1,11 +1,12 @@
 import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
 import type { FloatingTheme } from "../../shared/alerts";
+import { CaptureTokenSchema, WindowHandleSchema, type CaptureToken, type WindowHandle } from "../../shared/ids";
 import type { FloatingCorner } from "../../shared/settings";
 
 export interface HelperCard {
   key: string;
-  activate: string;
+  activate: WindowHandle;
   glyph: string;
   badge: string;
   title: string;
@@ -18,14 +19,14 @@ export interface HelperCard {
 }
 
 export type HelperCommand =
-  | { type: "capture"; token: string }
+  | { type: "capture"; token: CaptureToken }
   | ({ type: "show" } & HelperCard)
   | { type: "dismiss"; key: string }
   | { type: "shutdown" };
 
 const EventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready") }),
-  z.object({ type: z.literal("captured"), token: z.string(), hwnd: z.string().nullable() }),
+  z.object({ type: z.literal("captured"), token: CaptureTokenSchema, hwnd: WindowHandleSchema.nullable() }),
   z.object({ type: z.literal("shown"), key: z.string() }),
   z.object({ type: z.literal("failed"), key: z.string(), message: z.string() }),
   z.object({ type: z.literal("clicked"), key: z.string(), activated: z.boolean() }),

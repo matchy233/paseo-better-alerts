@@ -3,10 +3,11 @@ import { expect, it, vi } from "vitest";
 import { createAlertHandlers } from "../../server/handlers";
 import type { FloatingDriver, HelperCard } from "../../server/floating/driver";
 import type { ShowFloatingInput } from "../../shared/contracts";
+import { agentId, captureToken, clientId, hostId, windowHandle, workspaceId } from "../ids";
 
 const input: ShowFloatingInput = {
-  clientId: "first",
-  card: { id: "same", kind: "error", badge: "Error", title: "Failed", body: "", hostLabel: "", target: { type: "agent", hostId: "host", agentId: "agent", workspaceId: null } },
+  clientId: clientId("first"),
+  card: { id: "same", kind: "error", badge: "Error", title: "Failed", body: "", hostLabel: "", target: { type: "agent", hostId: hostId("host"), agentId: agentId("agent"), workspaceId: null } },
   theme: { surface: "#222222", border: "#333333", foreground: "#eeeeee", foregroundMuted: "#aaaaaa", accent: "#aa5555" },
   corner: "bottom-right",
   durationMs: 6000,
@@ -17,7 +18,7 @@ function fixture(supported = true) {
   const events = new EventEmitter();
   const driver = {
     supported,
-    capture: vi.fn<FloatingDriver["capture"]>().mockResolvedValue({ ok: true, hwnd: "123" }),
+    capture: vi.fn<FloatingDriver["capture"]>().mockResolvedValue({ ok: true, hwnd: windowHandle("123") }),
     show: vi.fn<FloatingDriver["show"]>().mockResolvedValue(true),
     dismiss: vi.fn(),
     onClick: (listener: (key: string) => void) => listen("click", listener),
@@ -30,11 +31,11 @@ function fixture(supported = true) {
     return () => { events.off(name, handle); };
   }
   const handlers = createAlertHandlers(driver);
-  const claim = (clientId = input.clientId) => handlers.claim({ clientId, token: "test-token" });
-  function subscribe(clientId = input.clientId) {
+  const claim = (id = input.clientId) => handlers.claim({ clientId: id, token: captureToken("test-token") });
+  function subscribe(id = input.clientId) {
     const controller = new AbortController();
     const push = vi.fn().mockResolvedValue(undefined);
-    handlers.subscribe({ clientId }, { push, signal: controller.signal });
+    handlers.subscribe({ clientId: id }, { push, signal: controller.signal });
     return { controller, push };
   }
   return { driver, events, handlers, claim, subscribe };
@@ -59,16 +60,16 @@ it("returns the appropriate reason when a card cannot be shown", async () => {
 it("shows with the claimed handle and isolates routes for clients sharing a card id", async () => {
   const { driver, events, handlers, claim, subscribe } = fixture();
   const first = subscribe();
-  const second = subscribe("second");
+  const second = subscribe(clientId("second"));
   await claim();
-  driver.capture.mockResolvedValueOnce({ ok: true, hwnd: "789" });
-  await claim("second");
+  driver.capture.mockResolvedValueOnce({ ok: true, hwnd: windowHandle("789") });
+  await claim(clientId("second"));
   driver.show.mockImplementationOnce(async (card) => {
     events.emit("click", card.key);
     return true;
   });
   expect(await handlers.show(input)).toEqual({ ok: true });
-  expect(await handlers.show({ ...input, clientId: "second" })).toEqual({ ok: true });
+  expect(await handlers.show({ ...input, clientId: clientId("second") })).toEqual({ ok: true });
   const [a, b] = driver.show.mock.calls.map(([card]) => card);
   expect(a).toMatchObject({ activate: "123", colors: { surface: "#FF222222" } });
   expect(b.activate).toBe("789");
@@ -120,7 +121,7 @@ it("returns a workspace target in the click event", async () => {
   const { events, handlers, claim, subscribe, driver } = fixture();
   const stream = subscribe();
   await claim();
-  const target = { type: "workspace" as const, hostId: "host", workspaceId: "work" };
+  const target = { type: "workspace" as const, hostId: hostId("host"), workspaceId: workspaceId("work") };
   driver.show.mockImplementationOnce(async (card) => {
     events.emit("click", card.key);
     return true;

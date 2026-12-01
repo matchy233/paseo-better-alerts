@@ -1,4 +1,5 @@
 import type { FloatingFailure, ShowFloatingInput } from "../../shared/contracts";
+import type { ClientId } from "../../shared/ids";
 import type { FloatingPort, StreamHandle } from "./ports";
 
 interface ClickSession {
@@ -11,7 +12,7 @@ export interface FloatingSession {
   show(request: Omit<ShowFloatingInput, "clientId">): Promise<FloatingFailure | null>;
 }
 
-export function createFloatingSession(input: { port: FloatingPort; clientId: string; signal: AbortSignal }): FloatingSession {
+export function createFloatingSession(input: { port: FloatingPort; clientId: ClientId; signal: AbortSignal }): FloatingSession {
   const { port, clientId, signal } = input;
   let session: ClickSession | null = null;
   let preparation: Promise<FloatingFailure | null> | undefined;

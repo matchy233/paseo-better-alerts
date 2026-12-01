@@ -3,6 +3,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { CaptureToken, WindowHandle } from "../../shared/ids";
 import type { CaptureResult, FloatingDriver } from "./driver";
 import { HELPER_PS1, OVERLAY_CORE_CSHARP } from "./overlay-core";
 import { OVERLAY_VIEW_CSHARP } from "./overlay-view";
@@ -51,7 +52,7 @@ interface Session {
   ready: Pending<boolean>;
   exited: Promise<boolean>;
   starting: boolean;
-  captures: Map<string, Pending<CaptureResult>>;
+  captures: Map<CaptureToken, Pending<CaptureResult>>;
   shows: Map<string, Pending<boolean>>;
   written: Set<string>;
 }
@@ -99,7 +100,7 @@ class WindowsDriver {
     session.shows.delete(key);
   }
 
-  private settleCapture(session: Session, token: string, hwnd: string | null): void {
+  private settleCapture(session: Session, token: CaptureToken, hwnd: WindowHandle | null): void {
     session.captures.get(token)?.settle(hwnd ? { ok: true, hwnd } : { ok: false, reason: "no-window" });
     session.captures.delete(token);
   }
@@ -189,7 +190,7 @@ class WindowsDriver {
     removeDirectory(session.directory);
   }
 
-  async capture(token: string): Promise<CaptureResult> {
+  async capture(token: CaptureToken): Promise<CaptureResult> {
     const session = this.start();
     if (!session || !(await session.ready.promise) || this.active !== session) return HELPER_FAILED;
     const existing = session.captures.get(token);

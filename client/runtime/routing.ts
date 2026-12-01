@@ -1,8 +1,9 @@
 import type { AlertKind, AlertRule, AlertSettings } from "../../shared/settings";
+import type { ProjectId } from "../../shared/ids";
 
 export interface AlertSource {
   provider: string | null;
-  projectId: string | null;
+  projectId: ProjectId | null;
   subagent: boolean;
 }
 

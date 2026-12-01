@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import { ALERT_GLYPH, type FloatingTheme } from "../shared/alerts";
 import type { ToastCardRequest } from "./runtime/ports";
+import type { CaptureToken } from "../shared/ids";
 
 // This plugin typechecks without the DOM library. Declare only what this module uses.
 interface DomEvent {
@@ -69,7 +70,7 @@ export function onWindowUse(listener: () => void): () => void {
   };
 }
 
-export function markWindowTitle(token: string): () => void {
+export function markWindowTitle(token: CaptureToken): () => void {
   if (!isWeb()) return () => {};
   const mark = ` ${token}`;
   document.title += mark;

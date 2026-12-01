@@ -6,10 +6,11 @@ import { basename, dirname } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { HelperCard } from "../../server/floating/driver";
 import { createWindowsDriver, spawnHelper } from "../../server/floating/windows-driver";
+import { captureToken, windowHandle } from "../ids";
 
 const colors = { surface: "#FF222222", border: "#FF333333", foreground: "#FFEEEEEE", foregroundMuted: "#FFAAAAAA", accent: "#FF44CC66" };
 const card: HelperCard = {
-  key: "test", activate: "0", glyph: "✓", badge: "Completed", title: "窗口 ✓", body: "Helper smoke",
+  key: "test", activate: windowHandle("0"), glyph: "✓", badge: "Completed", title: "窗口 ✓", body: "Helper smoke",
   hostLabel: "Test", colors, corner: "bottom-right", durationMs: 60000, maxCards: 4,
 };
 
@@ -74,10 +75,10 @@ describe.runIf(process.platform === "win32" && process.env.BETTER_ALERTS_SMOKE =
     const { driver, children } = driverWithProcess();
     try {
       await waitFor(window.stdout, "data", 10000);
-      const capture = await driver.capture(token);
+      const capture = await driver.capture(captureToken(token));
       expect(capture).toMatchObject({ ok: true, hwnd: expect.stringMatching(/^\d+$/) });
       if (!capture.ok) throw new Error(capture.reason);
-      expect(await driver.capture(randomUUID())).toEqual({ ok: false, reason: "no-window" });
+      expect(await driver.capture(captureToken(randomUUID()))).toEqual({ ok: false, reason: "no-window" });
       expect(await driver.show({ ...card, activate: capture.hwnd })).toBe(true);
       const dismissed = new Promise<string>((resolve) => driver.onDismiss(resolve));
       driver.dismiss(card.key);

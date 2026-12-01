@@ -4,9 +4,10 @@ import type { FloatingFailure } from "../../../shared/contracts";
 import type { AttentionApi, AttentionObserver } from "../../../client/runtime/observer";
 import { createAlertsRuntime, USE_REPORT_INTERVAL_MS, type AlertsRuntime, type AlertsRuntimeDeps } from "../../../client/runtime/runtime";
 import { AlertSettingsSchema } from "../../../shared/settings";
+import { agentId, clientId, hostId, workspaceId } from "../../ids";
 
-const host = { serverId: "server", label: "Test", status: "online" };
-const target = { type: "agent" as const, hostId: "server", agentId: "agent", workspaceId: null };
+const host = { hostId: hostId("server"), label: "Test", status: "online" };
+const target = { type: "agent" as const, hostId: hostId("server"), agentId: agentId("agent"), workspaceId: null };
 const theme = {
   surface1: "#111111", border: "#333333", foreground: "#eeeeee", foregroundMuted: "#aaaaaa",
   statusSuccess: "#44cc66", statusWarning: "#ffaa11", statusDanger: "#cc4444",
@@ -39,7 +40,7 @@ function fixture() {
   const useListeners: (() => void)[] = [];
   const removeUse = vi.fn();
   const deps = {
-    clientId: "test", resolveApi: vi.fn(() => api),
+    clientId: clientId("test"), resolveApi: vi.fn(() => api),
     readSettings: vi.fn<AlertsRuntimeDeps["readSettings"]>().mockResolvedValue(AlertSettingsSchema.parse({})),
     loadSound: vi.fn<AlertsRuntimeDeps["loadSound"]>().mockResolvedValue(goodSound),
     playAudio: vi.fn<AlertsRuntimeDeps["playAudio"]>().mockResolvedValue(undefined),
@@ -362,7 +363,7 @@ it("shows no test card when disposed while reading settings", async () => {
   expect(deps.showFloating).not.toHaveBeenCalled();
 });
 
-const workspaceTarget = { type: "workspace" as const, hostId: "server", workspaceId: "w1" };
+const workspaceTarget = { type: "workspace" as const, hostId: hostId("server"), workspaceId: workspaceId("w1") };
 
 it("alerts for a terminal that needs input without looking at agents", async () => {
   const { deps, start, terminalAlert, refresh } = fixture();
@@ -417,7 +418,7 @@ it("opens the workspace of a floating click", async () => {
   expect(deps.openTarget).toHaveBeenCalledWith(workspaceTarget);
 });
 
-const offline = { serverId: "off", label: "Off", status: "offline" };
+const offline = { hostId: hostId("off"), label: "Off", status: "offline" };
 
 it("opens presence at construction and reports on each presence event", async () => {
   const { deps, start, presence } = fixture();

@@ -9,6 +9,7 @@ import { createHostObserver, type AgentInfo, type HostObserver, type HostSummary
 import { createPresence, type Presence } from "./presence";
 import { isSilentPlan, planAlert, type AlertPlan, type AlertSource } from "./routing";
 import { AlertSettingsSchema, type AlertKind, type AlertSettings } from "../../shared/settings";
+import type { HostId, ProjectId, WorkspaceId } from "../../shared/ids";
 import type { AlertsRuntimeDeps, FloatingRequest, FloatingSurface, ToastCardRequest } from "./ports";
 
 export type { AlertsRuntimeDeps, FloatingRequest, FloatingSurface } from "./ports";
@@ -56,7 +57,7 @@ class Runtime {
   private readonly timer: ReturnType<typeof setInterval>;
   private readonly presence: Presence;
   private hosts: readonly HostSummary[] = [];
-  private hostStatus = new Map<string, string>();
+  private hostStatus = new Map<HostId, string>();
   private readonly lifetime = new AbortController();
   private readonly ownSurface: FloatingSurface = { showFloating: (request) => this.showFloatingHere(request) };
   private lastSurface: FloatingSurface | null = null;
@@ -71,7 +72,7 @@ class Runtime {
     void this.prewarm();
   }
 
-  private onlineIds(): string[] {
+  private onlineIds(): HostId[] {
     return [...this.hostStatus].filter(([, status]) => status === "online").map(([id]) => id);
   }
 
@@ -163,16 +164,16 @@ class Runtime {
     return {
       windowFocused: this.deps.isWindowFocused(),
       agentFocused:
-        signal.source === "agent" && this.deps.isAgentFocused(attentionTarget(signal.event, host.serverId)),
+        signal.source === "agent" && this.deps.isAgentFocused(attentionTarget(signal.event, host.hostId)),
       floatingReady: this.deps.desktopPlatform() === "win32",
       source,
     };
   }
 
-  private async projectId(input: { host: HostSummary; workspaceId: string | null; settings: AlertSettings }): Promise<string | null> {
+  private async projectId(input: { host: HostSummary; workspaceId: WorkspaceId | null; settings: AlertSettings }): Promise<ProjectId | null> {
     const { host, workspaceId, settings } = input;
     if (workspaceId === null || Object.keys(settings.projectRules).length === 0) return null;
-    return this.observer.projectId(host.serverId, workspaceId);
+    return this.observer.projectId(host.hostId, workspaceId);
   }
 
   private async alertSource(input: {
@@ -184,7 +185,7 @@ class Runtime {
   }
 
   private agentInfo(host: HostSummary, signal: AlertSignal): Promise<AgentInfo | null> {
-    return signal.source === "agent" ? this.observer.agentInfo(host.serverId, signal.event.agentId) : Promise.resolve(null);
+    return signal.source === "agent" ? this.observer.agentInfo(host.hostId, signal.event.agentId) : Promise.resolve(null);
   }
 
   private async plan(input: { host: HostSummary; signal: AlertSignal; settings: AlertSettings }) {
@@ -201,7 +202,7 @@ class Runtime {
       const kind = signalKind(signal);
       const { agent, plan } = await this.plan({ host, signal, settings });
       if (!this.leading() || isSilentPlan(plan)) return;
-      if (!(await this.presence.isElected(host.serverId)) || !this.leading()) return;
+      if (!(await this.presence.isElected(host.hostId)) || !this.leading()) return;
       if (plan.sound !== null) void this.testSound(kind, plan.sound).catch(() => {});
       await this.deliverCard({ host, signal, agent, settings, surface: plan.visual });
     } catch {}
@@ -239,7 +240,7 @@ class Runtime {
 
   setHosts(hosts: readonly HostSummary[]): void {
     this.hosts = hosts;
-    this.hostStatus = new Map(hosts.map((host) => [host.serverId, host.status]));
+    this.hostStatus = new Map(hosts.map((host) => [host.hostId, host.status]));
     this.syncRole();
     this.presence.setOnlineHosts(this.onlineIds());
   }

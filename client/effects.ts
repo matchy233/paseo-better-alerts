@@ -1,6 +1,7 @@
 import { getPaseoClient, type PluginClientContext } from "@getpaseo/plugin/client";
 import { settingsRpc } from "@getpaseo/plugin";
 import type { AgentTarget } from "../shared/alerts";
+import { CaptureTokenSchema, ClientIdSchema } from "../shared/ids";
 import {
   claimWindowRpc, electAlertRpc, floatingClicksSubscription, loadSoundRpc, presenceSubscription, reportClientRpc, showFloatingRpc,
 } from "../shared/contracts";
@@ -53,7 +54,7 @@ export function createSelfPeer(client: PluginClientContext, current: () => Alert
 
 export function createEffects(client: PluginClientContext, shared: AlertsWindow, self: WindowPeer) {
   const pendingJump: PendingJump = { target: null };
-  const clientId = randomId("c");
+  const clientId = ClientIdSchema.parse(randomId("c"));
 
   const deps: AlertsRuntimeDeps = {
     clientId,
@@ -63,7 +64,7 @@ export function createEffects(client: PluginClientContext, shared: AlertsWindow,
       client.rpc(loadSoundRpc, { path }).catch(() => ({ ok: false, error: "read-failed" }) as const),
     playAudio: (input) => client.playAudio(input),
     async claimWindow() {
-      const token = randomId("ba-");
+      const token = CaptureTokenSchema.parse(randomId("ba-"));
       const restore = markWindowTitle(token);
       try {
         return await client.rpc(claimWindowRpc, { clientId, token });

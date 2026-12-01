@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createElection, createElectionHandlers, DETACHED_LIMIT } from "../../server/election";
+import { clientId, hostId } from "../ids";
 
 function setup() {
   const election = createElection();
@@ -7,10 +8,12 @@ function setup() {
   const attach = (id: string) => {
     const controller = new AbortController();
     controllers.set(id, controller);
-    election.attach(id, controller.signal);
+    election.attach(clientId(id), controller.signal);
   };
-  const report = (id: string, used = false, hostIds = ["h"]) => election.report({ clientId: id, used, hostIds });
-  const chosen = (...ids: string[]) => ids.filter((id) => election.elect({ clientId: id, hostId: "h" }));
+  const report = (id: string, used = false, hostIds = ["h"]) =>
+    election.report({ clientId: clientId(id), used, hostIds: hostIds.map(hostId) });
+  const chosen = (...ids: string[]) =>
+    ids.filter((id) => election.elect({ clientId: clientId(id), hostId: hostId("h") }));
   return { election, controllers, attach, report, chosen };
 }
 
@@ -107,7 +110,7 @@ describe("election", () => {
     report("a");
     old.abort();
     expect(chosen("a")).toEqual(["a"]);
-    expect(election.elect({ clientId: "z", hostId: "h" })).toBe(false);
+    expect(election.elect({ clientId: clientId("z"), hostId: hostId("h") })).toBe(false);
   });
 
   it("keeps the rank of a client that re-attaches before its old attach aborts", () => {
@@ -157,10 +160,10 @@ describe("election", () => {
     const { election } = setup();
     const controller = new AbortController();
     controller.abort();
-    election.attach("a", controller.signal);
-    election.report({ clientId: "a", used: true, hostIds: ["h"] });
-    expect(election.elect({ clientId: "a", hostId: "h" })).toBe(true);
-    expect(election.elect({ clientId: "b", hostId: "h" })).toBe(true);
+    election.attach(clientId("a"), controller.signal);
+    election.report({ clientId: clientId("a"), used: true, hostIds: [hostId("h")] });
+    expect(election.elect({ clientId: clientId("a"), hostId: hostId("h") })).toBe(true);
+    expect(election.elect({ clientId: clientId("b"), hostId: hostId("h") })).toBe(true);
   });
 });
 
@@ -170,19 +173,19 @@ describe("election handlers", () => {
     const handlers = createElectionHandlers(election, "k1");
     const push = vi.fn().mockResolvedValue(undefined);
     const signal = new AbortController().signal;
-    expect(handlers.presence({ clientId: "a" }, { push, signal })).toBeUndefined();
-    handlers.presence({ clientId: "a" }, { push, signal });
+    expect(handlers.presence({ clientId: clientId("a") }, { push, signal })).toBeUndefined();
+    handlers.presence({ clientId: clientId("a") }, { push, signal });
     expect(push.mock.calls).toEqual([[{ key: "k1" }], [{ key: "k1" }]]);
-    expect(handlers.report({ clientId: "a", used: true, hostIds: ["h"] })).toEqual({});
-    expect(handlers.elect({ clientId: "a", hostId: "h" })).toEqual({ alert: true });
-    expect(handlers.elect({ clientId: "b", hostId: "h" })).toEqual({ alert: false });
+    expect(handlers.report({ clientId: clientId("a"), used: true, hostIds: [hostId("h")] })).toEqual({});
+    expect(handlers.elect({ clientId: clientId("a"), hostId: hostId("h") })).toEqual({ alert: true });
+    expect(handlers.elect({ clientId: clientId("b"), hostId: hostId("h") })).toEqual({ alert: false });
   });
 
   it("swallows a rejected push", async () => {
     const unhandled = vi.fn();
     process.on("unhandledRejection", unhandled);
     const handlers = createElectionHandlers(createElection(), "k1");
-    handlers.presence({ clientId: "a" }, { push: () => Promise.reject(new Error("gone")), signal: new AbortController().signal });
+    handlers.presence({ clientId: clientId("a") }, { push: () => Promise.reject(new Error("gone")), signal: new AbortController().signal });
     await new Promise((resolve) => setTimeout(resolve, 10));
     process.off("unhandledRejection", unhandled);
     expect(unhandled).not.toHaveBeenCalled();
