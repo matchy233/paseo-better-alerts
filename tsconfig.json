@@ -20,5 +20,12 @@
   "include": [
     "**/*.ts",
     "**/*.tsx"
+  ],
+  "exclude": [
+    "node_modules",
+    "brain",
+    "target",
+    ".metrics",
+    "vitest.config.ts"
   ]
 }
