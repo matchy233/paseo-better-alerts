@@ -25,7 +25,7 @@ export function createAlertHandlers(driver: FloatingDriver) {
       if (!driver.supported) return { ok: false, reason: "unsupported-platform" };
       const result = await driver.capture(token);
       if (!result.ok) return { ok: false, reason: result.reason };
-      hub.handles.set(clientId, result.hwnd);
+      hub.bindWindow(clientId, result.hwnd);
       return { ok: true };
     },
 
@@ -33,7 +33,7 @@ export function createAlertHandlers(driver: FloatingDriver) {
       const { clientId, card, theme, corner, durationMs, maxCards } = input;
       if (!driver.supported) return { ok: false, reason: "unsupported-platform" };
       if (!hub.hasStream(clientId)) return { ok: false, reason: "no-click-stream" };
-      const activate = hub.handles.get(clientId);
+      const activate = hub.windowFor(clientId);
       if (!activate) return { ok: false, reason: "no-window" };
       const colors = wpfTheme(theme);
       if (!colors) return { ok: false, reason: "invalid-theme" };

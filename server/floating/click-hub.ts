@@ -20,7 +20,12 @@ export function createClickHub(driver: FloatingDriver) {
   driver.onExit(() => { routes.clear(); });
 
   return {
-    handles,
+    bindWindow(clientId: string, hwnd: string): void {
+      handles.set(clientId, hwnd);
+    },
+    windowFor(clientId: string): string | undefined {
+      return handles.get(clientId);
+    },
     hasStream: (clientId: string) => streams.has(clientId),
     attach(clientId: string, push: Push, signal: AbortSignal) {
       if (signal.aborted) return;
