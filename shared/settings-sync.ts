@@ -24,6 +24,15 @@ function same(left: AlertSettings, right: AlertSettings): boolean {
 
 const readSafely = (store: SettingsStore) => store.read().catch(() => null);
 
+/** Returns the new muted state, or null when the store could not be changed. */
+export async function toggleMuted(store: SettingsStore): Promise<boolean | null> {
+  const stored = await readSafely(store);
+  if (!stored?.values) return null;
+  const muted = !stored.values.muted;
+  const saved = await store.write(stored.revision, { ...stored.values, muted }).catch(() => false);
+  return saved ? muted : null;
+}
+
 /** Returns whether it wrote. */
 export async function copySettings(from: SettingsStore, to: SettingsStore): Promise<boolean> {
   const source = (await readSafely(from))?.values;

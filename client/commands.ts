@@ -1,23 +1,17 @@
-import { settingsRpc } from "@getpaseo/plugin";
-import type { PluginClientContext, PluginGlobalCommandContext } from "@getpaseo/plugin/client";
+import type { PluginClientContext } from "@getpaseo/plugin/client";
 import type { AlertsRuntime } from "../shared/runtime";
-import { AlertSettingsSchema, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
-import type { AlertsWindow } from "./window";
+import { SETTINGS_SCREEN_ID } from "../shared/settings";
+import { toggleMuted } from "../shared/settings-sync";
+import { actingCopy, type AlertsWindow, type WindowPeer } from "./window";
 import { TEST_FAILURE_TEXT } from "./settings-screen";
 
-async function toggleMute(rpc: PluginGlobalCommandContext["rpc"]) {
-  const settings = settingsRpc(SETTINGS_ID);
-  const current = await rpc(settings.read, {});
-  if (current.status !== "ready") return null;
-  const parsed = AlertSettingsSchema.safeParse(current.values);
-  if (!parsed.success) return null;
-  const muted = !parsed.data.muted;
-  const written = await rpc(settings.write, { revision: current.revision, values: { ...parsed.data, muted } });
-  return written.status === "saved" ? muted : null;
-}
-
-export function addAlertCommands(input: { client: PluginClientContext; runtime: AlertsRuntime; shared: AlertsWindow }) {
-  const { client, runtime, shared } = input;
+export function addAlertCommands(input: {
+  client: PluginClientContext;
+  runtime: AlertsRuntime;
+  shared: AlertsWindow;
+  self: WindowPeer;
+}) {
+  const { client, runtime, shared, self } = input;
   return [
     client.addCommandCenterItem({
       id: "test-floating-alert",
@@ -36,8 +30,8 @@ export function addAlertCommands(input: { client: PluginClientContext; runtime: 
       title: "Toggle mute alerts",
       icon: "BellOff",
       context: "global",
-      async onSelect({ rpc }) {
-        const muted = await toggleMute(rpc).catch(() => null);
+      async onSelect() {
+        const muted = await toggleMuted(actingCopy(shared, self).settings);
         if (muted === null) shared.toast?.error("Alerts mute could not be changed.");
         else shared.toast?.show(muted ? "Alerts muted." : "Alerts unmuted.");
       },

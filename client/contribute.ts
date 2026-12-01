@@ -7,7 +7,7 @@ import { createJumpScreen } from "./jump-screen";
 import { createSettingsScreen } from "./settings-screen";
 import { createSidebarItem } from "./sidebar-item";
 import { clearToastCards } from "./web";
-import { alertsWindow, followLeaderSettings, joinWindow, type WindowPeer } from "./window";
+import { actingCopy, alertsWindow, followLeaderSettings, follows, joinWindow, type WindowPeer } from "./window";
 
 const SETTINGS_FOLLOW_MS = 5000;
 
@@ -21,6 +21,7 @@ export function contributeAlerts(client: PluginClientContext): () => void {
     composers: (selector) => client.composers(selector),
     showFloating: async (request) => runtime?.showFloatingHere(request) ?? "helper-failed",
     settings: createSettingsStore(client),
+    openSettings: () => client.openSettings(SETTINGS_SCREEN_ID),
   };
   const { deps, pendingJump } = createEffects(client, shared, self);
   const created = createAlertsRuntime(deps);
@@ -35,7 +36,11 @@ export function contributeAlerts(client: PluginClientContext): () => void {
       id: SETTINGS_SCREEN_ID,
       title: "Better alerts",
       icon: "Bell",
-      Component: createSettingsScreen(created),
+      Component: createSettingsScreen(created, {
+        follows: () => follows(shared, self),
+        subscribe: (listener) => shared.registry.subscribe(listener),
+        openLeaderSettings: () => actingCopy(shared, self).openSettings(),
+      }),
     }),
     client.addScreen({
       id: JUMP_SCREEN_ID,
@@ -45,9 +50,9 @@ export function contributeAlerts(client: PluginClientContext): () => void {
     client.addSidebarFooterItem({
       id: "alerts",
       title: "Alerts",
-      Component: createSidebarItem({ shared, openSettings: () => client.openSettings(SETTINGS_SCREEN_ID) }),
+      Component: createSidebarItem({ shared, openSettings: () => actingCopy(shared, self).openSettings() }),
     }),
-    ...addAlertCommands({ client, runtime: created, shared }),
+    ...addAlertCommands({ client, runtime: created, shared, self }),
   ];
   return () => {
     for (const remove of removers) void remove();

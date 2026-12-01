@@ -2,7 +2,7 @@ import type { PluginComposer, PluginComposerSelector } from "@getpaseo/plugin/cl
 import type { ToastApi } from "@getpaseo/plugin/client/ui";
 import type { AlertThemeColors } from "../shared/alerts";
 import type { HostSummary } from "../shared/observer";
-import { byRank, createPeerRegistry, type Peer, type PeerRegistry } from "../shared/peers";
+import { byRank, createPeerRegistry, leads, type Peer, type PeerRegistry } from "../shared/peers";
 import { sameComposer } from "../shared/routing";
 import type { FloatingSurface } from "../shared/runtime";
 import { copySettings, type SettingsStore } from "../shared/settings-sync";
@@ -13,6 +13,7 @@ export interface WindowPeer extends Peer, FloatingSurface {
   setHosts(hosts: readonly HostSummary[]): void;
   composers(selector: PluginComposerSelector): readonly PluginComposer[];
   settings: SettingsStore;
+  openSettings(): void;
 }
 
 export interface AlertsWindow {
@@ -48,6 +49,14 @@ export function publishHosts(shared: AlertsWindow, hosts: readonly HostSummary[]
 
 export function floatingPeers(shared: AlertsWindow, self: WindowPeer): WindowPeer[] {
   return byRank(shared.registry.peers()).filter((peer) => peer !== self);
+}
+
+export function actingCopy(shared: AlertsWindow, self: WindowPeer): WindowPeer {
+  return shared.registry.leader() ?? self;
+}
+
+export function follows(shared: AlertsWindow, self: WindowPeer): boolean {
+  return !leads(shared.registry, self);
 }
 
 /** Keeps a follower's rules in step, so it alerts the same way if it takes over. */

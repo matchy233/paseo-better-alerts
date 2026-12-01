@@ -10,7 +10,7 @@ import {
   SettingsSwitch,
   type SettingsInputHandle,
 } from "@getpaseo/plugin/client/ui";
-import { useRef, useState, type ComponentType } from "react";
+import { useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import type { SoundError } from "../shared/contracts";
 import type { AlertsRuntime, SoundOutcome, TestOutcome } from "../shared/runtime";
 import { RulesSection, type RuleKind } from "./rules-section";
@@ -330,8 +330,35 @@ function TabContent(props: TabProps & { tab: TabId }) {
   }
 }
 
-export function createSettingsScreen(runtime: AlertsRuntime): ComponentType<PluginSurfaceProps> {
-  return function AlertsSettingsScreen({ theme, layout }: PluginSurfaceProps) {
+export interface SettingsRole {
+  follows(): boolean;
+  subscribe(listener: () => void): () => void;
+  openLeaderSettings(): void;
+}
+
+function FollowerNotice({ role }: { role: SettingsRole }) {
+  return (
+    <SettingsCard>
+      <SettingsAction
+        label="Alerts in this window run from another host"
+        hint="Better alerts is installed on more than one host. One copy sends the alerts and its settings apply everywhere, so edit them there."
+        actionLabel="Open active settings"
+        onPress={role.openLeaderSettings}
+      />
+    </SettingsCard>
+  );
+}
+
+export function createSettingsScreen(runtime: AlertsRuntime, role: SettingsRole): ComponentType<PluginSurfaceProps> {
+  const Editor = createSettingsEditor(runtime);
+  return function AlertsSettingsScreen(props: PluginSurfaceProps) {
+    const following = useSyncExternalStore(role.subscribe, role.follows);
+    return following ? <FollowerNotice role={role} /> : <Editor {...props} />;
+  };
+}
+
+function createSettingsEditor(runtime: AlertsRuntime): ComponentType<PluginSurfaceProps> {
+  return function AlertsSettingsEditor({ theme, layout }: PluginSurfaceProps) {
     const [tab, setTab] = useState<TabId>("general");
     const settings = useSettings(alertSettings);
     const [errorRow, setErrorRow] = useState(null as RowKey | null);
