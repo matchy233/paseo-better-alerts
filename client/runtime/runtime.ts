@@ -6,7 +6,7 @@ import { chimeBase64 } from "./chimes";
 import type {
   ElectAlertInput, FloatingClick, FloatingFailure, FloatingOutcome, LoadSoundResult, ReportClientInput, ShowFloatingInput, SoundError,
 } from "../../shared/contracts";
-import { createHostObserver, type AgentInfo, type HostSummary, type ResolveApi } from "./observer";
+import { createHostObserver, type AgentInfo, type HostObserver, type HostSummary, type ResolveApi } from "./observer";
 import { isSilentPlan, planAlert, type AlertPlan, type AlertSource } from "./routing";
 import { AlertSettingsSchema, type AlertKind, type AlertSettings, type FloatingCorner } from "../../shared/settings";
 
@@ -25,35 +25,43 @@ export interface FloatingSurface {
   showFloating(request: FloatingRequest): Promise<FloatingFailure | null>;
 }
 
-export interface ClickStream {
+export interface StreamHandle {
   ready: Promise<void>;
   release(): void;
 }
 
-export interface AlertsRuntimeDeps {
+export interface PresencePort {
+  openPresence(onAttached: (key: string | null) => void, onClosed: () => void): StreamHandle;
+  reportClient(input: ReportClientInput): Promise<void>;
+  electAlert(input: ElectAlertInput): Promise<boolean>;
+  isWindowFocused(): boolean;
+  onWindowUse(listener: () => void): () => void;
+  rankChanged(): void;
+}
+export interface FloatingPort {
+  claimWindow(): Promise<FloatingOutcome>;
+  showFloating(input: ShowFloatingInput): Promise<FloatingOutcome>;
+  openClickStream(onClick: (click: FloatingClick) => void, onClosed: () => void): StreamHandle;
+  openTarget(target: AlertTarget): void;
+}
+export interface SoundPort {
+  loadSound(path: string): Promise<LoadSoundResult>;
+  playAudio(input: { base64: string; mimeType: string }): Promise<void>;
+}
+export interface SurfacePort {
+  theme(): AlertThemeColors | null;
+  showToast(request: ToastCardRequest): boolean;
+  isAgentFocused(target: AgentTarget): boolean;
+  desktopPlatform(): string | null;
+}
+export type AlertsRuntimeDeps = PresencePort & FloatingPort & SoundPort & SurfacePort & {
   clientId: string;
   resolveApi: ResolveApi;
   readSettings(): Promise<AlertSettings | null>;
-  loadSound(path: string): Promise<LoadSoundResult>;
-  playAudio(input: { base64: string; mimeType: string }): Promise<void>;
-  claimWindow(): Promise<FloatingOutcome>;
-  showFloating(input: ShowFloatingInput): Promise<FloatingOutcome>;
-  openClickStream(onClick: (click: FloatingClick) => void, onClosed: () => void): ClickStream;
-  desktopPlatform(): string | null;
-  isWindowFocused(): boolean;
-  isAgentFocused(target: AgentTarget): boolean;
-  theme(): AlertThemeColors | null;
-  showToast(request: ToastCardRequest): boolean;
-  openTarget(target: AlertTarget): void;
-  openPresence(onAttached: (key: string | null) => void, onClosed: () => void): ClickStream;
-  reportClient(input: ReportClientInput): Promise<void>;
-  electAlert(input: ElectAlertInput): Promise<boolean>;
-  onWindowUse(listener: () => void): () => void;
   isLeader(): boolean;
-  rankChanged(): void;
   /** The window's other copies, best first; each shows cards through its own daemon. */
   floatingPeers(): readonly FloatingSurface[];
-}
+};
 
 export interface SoundOutcome {
   played: "custom" | "builtin" | "none";
@@ -77,7 +85,7 @@ export interface AlertsRuntime {
 }
 
 interface ClickSession {
-  stream?: ClickStream;
+  stream?: StreamHandle;
   claimed: boolean;
 }
 
@@ -101,9 +109,9 @@ class Runtime {
   private sequence = 0;
   private session: ClickSession | null = null;
   private preparation: Promise<FloatingFailure | null> | undefined;
-  private readonly observer: ReturnType<typeof createHostObserver>;
+  private readonly observer: HostObserver;
   private readonly timer: ReturnType<typeof setInterval>;
-  private presence: ClickStream | null = null;
+  private presence: StreamHandle | null = null;
   private key: string | null = null;
   private hosts: readonly HostSummary[] = [];
   private onlineHostIds = "";
@@ -125,7 +133,7 @@ class Runtime {
     void this.prewarm();
   }
 
-  private dropPresence(opening: ClickStream): void {
+  private dropPresence(opening: StreamHandle): void {
     if (this.presence !== opening) return;
     this.presence = null;
     opening.release();
@@ -138,7 +146,7 @@ class Runtime {
     this.deps.rankChanged();
   }
 
-  private attached(opening: ClickStream | undefined, key: string | null): void {
+  private attached(opening: StreamHandle | undefined, key: string | null): void {
     if (this.disposed || !opening || this.presence !== opening) return;
     this.setKey(key);
     this.report();
@@ -146,7 +154,7 @@ class Runtime {
 
   private openPresence(): void {
     if (this.disposed || this.presence) return;
-    let opening: ClickStream | undefined;
+    let opening: StreamHandle | undefined;
     try {
       opening = this.deps.openPresence(
         (key) => this.attached(opening, key),
