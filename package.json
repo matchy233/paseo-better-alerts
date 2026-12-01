@@ -19,6 +19,7 @@
     "typecheck": "tsc -p tsconfig.client.json && tsc -p tsconfig.server.json && tsc -p tsconfig.json",
     "test": "vitest run",
     "smoke:floating": "node tests/smoke/run.mjs",
+    "gen:helper": "node scripts/gen-helper-sources.mjs",
     "e2e:web": "node scripts/e2e/web.mjs",
     "e2e:desktop": "node scripts/e2e/desktop.mjs"
   },

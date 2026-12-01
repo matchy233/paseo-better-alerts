@@ -1,4 +1,4 @@
-export const OVERLAY_VIEW_CSHARP = String.raw`
+
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -410,4 +410,3 @@ namespace BetterAlerts
         }
     }
 }
-`;

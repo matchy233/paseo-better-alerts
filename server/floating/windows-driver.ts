@@ -5,8 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CaptureToken, WindowHandle } from "../../shared/ids";
 import type { CaptureResult, FloatingDriver } from "./driver";
-import { HELPER_PS1, OVERLAY_CORE_CSHARP } from "./overlay-core";
-import { OVERLAY_VIEW_CSHARP } from "./overlay-view";
+import { HELPER_PS1, OVERLAY_CORE_CSHARP, OVERLAY_VIEW_CSHARP } from "./helper-sources.generated";
 import { createLineDecoder, encodeCommand, type HelperCard, type HelperCommand, type HelperEvent } from "./protocol";
 
 interface HelperChild extends Pick<ChildProcessWithoutNullStreams, "kill" | "stdin" | "stdout" | "stderr"> {
