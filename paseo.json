@@ -1,0 +1,8 @@
+{
+  "scripts": {
+    "typecheck": { "command": "npm run typecheck" },
+    "test": { "command": "npm test" },
+    "e2e:web": { "command": "npm run e2e:web" },
+    "e2e:desktop": { "command": "npm run e2e:desktop" }
+  }
+}

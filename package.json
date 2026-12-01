@@ -18,7 +18,9 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "smoke:floating": "node tests/smoke/run.mjs"
+    "smoke:floating": "node tests/smoke/run.mjs",
+    "e2e:web": "node scripts/e2e/web.mjs",
+    "e2e:desktop": "node scripts/e2e/desktop.mjs"
   },
   "devDependencies": {
     "@getpaseo/plugin": "^0.18.1",
