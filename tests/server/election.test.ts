@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createElection, createElectionHandlers } from "../../server/election";
+import { createElection, createElectionHandlers, DETACHED_LIMIT } from "../../server/election";
 
 function setup() {
   const election = createElection();
@@ -110,16 +110,47 @@ describe("election", () => {
     expect(election.elect({ clientId: "z", hostId: "h" })).toBe(false);
   });
 
-  it("starts a re-attached client with no hosts and no use", () => {
-    const { attach, report, chosen } = setup();
+  it("keeps the rank of a client that re-attaches before its old attach aborts", () => {
+    const { attach, report, chosen, controllers } = setup();
     attach("a");
     attach("b");
-    report("a");
+    report("a", true);
     report("b", true);
+    const old = controllers.get("b")!;
     attach("b");
-    expect(chosen("a", "b")).toEqual(["a"]);
-    report("b", true);
+    old.abort();
+    report("b");
     expect(chosen("a", "b")).toEqual(["b"]);
+  });
+
+  it("keeps the rank of a client that re-attaches after its old attach aborted", () => {
+    const { attach, report, chosen, controllers } = setup();
+    attach("a");
+    attach("b");
+    report("a", true);
+    report("b", true);
+    controllers.get("b")!.abort();
+    expect(chosen("a", "b")).toEqual(["a"]);
+    attach("b");
+    report("b");
+    expect(chosen("a", "b")).toEqual(["b"]);
+  });
+
+  it("remembers the newest detached clients up to the limit and forgets older ones", () => {
+    const { attach, report, chosen, controllers } = setup();
+    attach("kept");
+    report("kept", true);
+    for (let index = 0; index <= DETACHED_LIMIT; index++) {
+      attach(`gone${index}`);
+      report(`gone${index}`, true);
+      controllers.get(`gone${index}`)!.abort();
+    }
+    attach("gone0");
+    report("gone0");
+    expect(chosen("kept", "gone0")).toEqual(["kept"]);
+    attach("gone1");
+    report("gone1");
+    expect(chosen("kept", "gone0", "gone1")).toEqual(["gone1"]);
   });
 
   it("registers nothing for an aborted signal", () => {
