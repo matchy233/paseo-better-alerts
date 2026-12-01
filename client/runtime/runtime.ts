@@ -102,7 +102,6 @@ function presentation(card: AlertCard, theme: AlertThemeColors, settings: AlertS
 }
 
 class Runtime {
-  private disposed = false;
   private sequence = 0;
   private readonly floating: FloatingSession;
   private readonly observer: HostObserver;
@@ -132,7 +131,7 @@ class Runtime {
     try {
       if (this.deps.desktopPlatform() !== "win32") return;
       const settings = await this.deps.readSettings();
-      if (!this.disposed && settings?.floatingEnabled) await this.floating.prepare();
+      if (!this.lifetime.signal.aborted && settings?.floatingEnabled) await this.floating.prepare();
     } catch {}
   }
 
@@ -150,7 +149,7 @@ class Runtime {
     const failures: FloatingFailure[] = [];
     for (const surface of this.surfaces()) {
       const failure = await surface.showFloating(request).catch((): FloatingFailure => "helper-failed");
-      if (this.disposed) return "helper-failed";
+      if (this.lifetime.signal.aborted) return "helper-failed";
       if (failure === null) {
         this.lastSurface = surface;
         return null;
@@ -160,12 +159,12 @@ class Runtime {
     return mostUseful(failures);
   }
   private showToast(request: Omit<ToastCardRequest, "onPress">): boolean {
-    if (this.disposed) return false;
+    if (this.lifetime.signal.aborted) return false;
     try {
       return this.deps.showToast({
         ...request,
         onPress: () => {
-          if (!this.disposed && request.card.target) this.deps.openTarget(request.card.target);
+          if (!this.lifetime.signal.aborted && request.card.target) this.deps.openTarget(request.card.target);
         },
       });
     } catch {
@@ -192,21 +191,21 @@ class Runtime {
 
   async testSound(kind: AlertKind, path: string): Promise<SoundOutcome> {
     const outcome: SoundOutcome = { played: "none", fileError: null, playerError: null };
-    if (this.disposed) return outcome;
+    if (this.lifetime.signal.aborted) return outcome;
     if (path) {
       const file = await this.loadSound(path);
-      if (this.disposed) return outcome;
+      if (this.lifetime.signal.aborted) return outcome;
       if (file.ok) {
         const { base64, mimeType } = file;
         outcome.playerError = await this.tryPlay({ base64, mimeType });
-        if (this.disposed) return outcome;
+        if (this.lifetime.signal.aborted) return outcome;
         if (outcome.playerError === null) return { ...outcome, played: "custom" };
       } else {
         outcome.fileError = file.error;
       }
     }
     const builtinError = await this.tryPlay({ base64: chimeBase64(kind), mimeType: "audio/wav" });
-    if (!this.disposed && builtinError === null) outcome.played = "builtin";
+    if (!this.lifetime.signal.aborted && builtinError === null) outcome.played = "builtin";
     outcome.playerError ??= builtinError;
     return outcome;
   }
@@ -271,7 +270,7 @@ class Runtime {
   }
 
   private leading(): boolean {
-    return !this.disposed && this.deps.isLeader();
+    return !this.lifetime.signal.aborted && this.deps.isLeader();
   }
 
   rank(): string | null {
@@ -301,7 +300,7 @@ class Runtime {
     const theme = this.deps.theme();
     if (!theme) return { ok: false, reason: "no-theme" };
     const settings = await this.sampleSettings();
-    if (this.disposed) return { ok: false, reason: "no-toast-surface" };
+    if (this.lifetime.signal.aborted) return { ok: false, reason: "no-toast-surface" };
     const request = presentation(sampleCard("completion", ++this.sequence), theme, settings);
     return this.showToast(request) ? { ok: true } : { ok: false, reason: "no-toast-surface" };
   }
@@ -311,13 +310,12 @@ class Runtime {
     const theme = this.deps.theme();
     if (!theme) return { ok: false, reason: "no-theme" };
     const settings = await this.sampleSettings();
-    if (this.disposed) return { ok: false, reason: "helper-failed" };
+    if (this.lifetime.signal.aborted) return { ok: false, reason: "helper-failed" };
     const reason = await this.showFloating(presentation(sampleCard("completion", ++this.sequence), theme, settings));
     return reason ? { ok: false, reason } : { ok: true };
   }
 
   dispose(): void {
-    this.disposed = true;
     clearInterval(this.timer);
     this.lifetime.abort();
     this.observer.dispose();
