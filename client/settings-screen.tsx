@@ -10,7 +10,7 @@ import {
   SettingsSwitch,
   type SettingsInputHandle,
 } from "@getpaseo/plugin/client/ui";
-import { useRef, useState, useSyncExternalStore, type ComponentType } from "react";
+import { useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { View } from "react-native";
 import type { SoundError } from "../shared/contracts";
 import type { AlertsRuntime, SoundOutcome, TestOutcome } from "../shared/runtime";
@@ -332,29 +332,36 @@ function TabContent(props: TabProps & { tab: TabId }) {
   }
 }
 
+// Paseo's SettingsSection leaves spacing[6] (24 px) below itself; a bare card does not.
+function NoticeCard({ children }: { children: ReactNode }) {
+  return (
+    <View style={{ marginBottom: 24 }}>
+      <SettingsCard>{children}</SettingsCard>
+    </View>
+  );
+}
+
 function FollowerNotice({ role }: { role: SettingsRole }) {
   return (
-    <SettingsCard>
+    <NoticeCard>
       <SettingsAction
-        label="Alerts in this window run from another host"
+        label="📨 Alerts in this window run from another host"
         hint="Better alerts is installed on more than one host. One copy sends the alerts and its settings apply everywhere, so edit them there."
         actionLabel="Open active settings"
         onPress={role.openLeaderSettings}
       />
-    </SettingsCard>
+    </NoticeCard>
   );
 }
 
 function LeaderNotice() {
   return (
-    <View style={{ marginBottom: 24 }}>
-      <SettingsCard>
-        <SettingsRow
-          label="⭐ Alerts in this window are sent from this host"
-          hint="Better alerts is installed on more than one host. This copy sends the alerts, and the copies on the other hosts follow these settings."
-        />
-      </SettingsCard>
-    </View>
+    <NoticeCard>
+      <SettingsRow
+        label="⭐ Alerts in this window are sent from this host"
+        hint="Better alerts is installed on more than one host. This copy sends the alerts, and the copies on the other hosts follow these settings."
+      />
+    </NoticeCard>
   );
 }
 
