@@ -41,9 +41,9 @@ type Navigation = NonNullable<PluginScreenProps["navigation"]>;
 
 export function openJumpTarget(navigation: Navigation, target: AlertTarget): void {
   if (target.type === "workspace") {
-    navigation.openWorkspace({ workspaceId: target.workspaceId, serverId: target.hostId, focusHost: true });
+    navigation.openWorkspace({ workspaceId: target.workspaceId, serverId: target.hostId });
   } else {
-    navigation.openAgent({ agentId: target.agentId, serverId: target.hostId, focusHost: true });
+    navigation.openAgent({ agentId: target.agentId, serverId: target.hostId });
   }
 }
 
