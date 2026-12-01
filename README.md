@@ -169,7 +169,7 @@ Paseo saves these switches per device. Leave them on in the phone app: Better al
 
 ## Limits
 
-- **One window alerts per event.** Of all browser and desktop windows connected to the plugin host, the one used most recently alerts, or the one connected longest if none was used. When it closes, another takes over, also after the plugin host restarts. The plugin cannot tell computers apart, so the alerting window can be on another computer. Test buttons always act in the window where you press them.
+- **One window alerts per event.** Of all browser and desktop windows connected to the plugin host, the one used most recently (switched to, clicked or typed in) alerts, or the one connected longest if none was used. When it closes, another takes over, also after the plugin host restarts. The plugin cannot tell computers apart, so the alerting window can be on another computer. Test buttons always act in the window where you press them.
 - **Browsers need one click first.** A browser tab plays sounds only after you have interacted with the page once. Pressing **Test sound** counts.
 - **One alert per pending permission.** Further permission requests while one is pending leave that alert unchanged.
 - **Terminals on screen still alert.** Paseo does not tell plugins which terminal has focus. Skipping the focused agent only applies to agents on the plugin host.
