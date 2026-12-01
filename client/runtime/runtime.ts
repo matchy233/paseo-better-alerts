@@ -6,6 +6,7 @@ import { chimeBase64 } from "./chimes";
 import type {
   ElectAlertInput, FloatingClick, FloatingFailure, FloatingOutcome, LoadSoundResult, ReportClientInput, ShowFloatingInput, SoundError,
 } from "../../shared/contracts";
+import { createFloatingSession, type FloatingSession } from "./floating-session";
 import { createHostObserver, type AgentInfo, type HostObserver, type HostSummary, type ResolveApi } from "./observer";
 import { createPresence, type Presence } from "./presence";
 import { isSilentPlan, planAlert, type AlertPlan, type AlertSource } from "./routing";
@@ -85,11 +86,6 @@ export interface AlertsRuntime {
   dispose(): void;
 }
 
-interface ClickSession {
-  stream?: StreamHandle;
-  claimed: boolean;
-}
-
 const SAMPLE_SETTINGS = AlertSettingsSchema.parse({});
 export { USE_REPORT_INTERVAL_MS } from "./presence";
 
@@ -108,8 +104,7 @@ function presentation(card: AlertCard, theme: AlertThemeColors, settings: AlertS
 class Runtime {
   private disposed = false;
   private sequence = 0;
-  private session: ClickSession | null = null;
-  private preparation: Promise<FloatingFailure | null> | undefined;
+  private readonly floating: FloatingSession;
   private readonly observer: HostObserver;
   private readonly timer: ReturnType<typeof setInterval>;
   private readonly presence: Presence;
@@ -125,91 +120,24 @@ class Runtime {
       this.observer.sync();
     }, 5000);
     this.presence = createPresence({ port: deps, clientId: deps.clientId, signal: this.lifetime.signal });
+    this.floating = createFloatingSession({ port: deps, clientId: deps.clientId, signal: this.lifetime.signal });
     void this.prewarm();
   }
 
   private onlineIds(): string[] {
     return [...this.hostStatus].filter(([, status]) => status === "online").map(([id]) => id);
   }
-  private releaseStream(): void {
-    const stream = this.session?.stream;
-    this.session = null;
-    stream?.release();
-  }
-
-  private async openClickSession(): Promise<ClickSession | null> {
-    const opening: ClickSession = { claimed: false };
-    this.session = opening;
-    try {
-      opening.stream = this.deps.openClickStream(
-        ({ target }) => {
-          if (this.session === opening && target) this.deps.openTarget(target);
-        },
-        () => {
-          if (this.session === opening) this.session = null;
-        },
-      );
-      await opening.stream.ready;
-    } catch {
-      if (this.session === opening) this.releaseStream();
-    }
-    return this.session === opening ? opening : null;
-  }
-
-  private async prepare(): Promise<FloatingFailure | null> {
-    if (this.disposed) return "helper-failed";
-    const current = this.session ?? await this.openClickSession();
-    if (this.disposed) return "helper-failed";
-    if (!current || this.session !== current) return "no-click-stream";
-    return current.claimed ? null : this.claim(current);
-  }
-
-  private async claim(current: ClickSession): Promise<FloatingFailure | null> {
-    try {
-      const result = await this.deps.claimWindow();
-      if (this.disposed) return "helper-failed";
-      if (this.session !== current) return "no-click-stream";
-      current.claimed = result.ok;
-      return result.ok ? null : result.reason;
-    } catch {
-      return "helper-failed";
-    }
-  }
-
-  private prepareFloating(): Promise<FloatingFailure | null> {
-    this.preparation ??= this.prepare().finally(() => { this.preparation = undefined; });
-    return this.preparation;
-  }
 
   private async prewarm(): Promise<void> {
     try {
       if (this.deps.desktopPlatform() !== "win32") return;
       const settings = await this.deps.readSettings();
-      if (!this.disposed && settings?.floatingEnabled) await this.prepareFloating();
+      if (!this.disposed && settings?.floatingEnabled) await this.floating.prepare();
     } catch {}
   }
 
-  private resetAfterFailure(reason: FloatingFailure, attempted: ClickSession): void {
-    if (this.session !== attempted) return;
-    if (reason === "no-window") attempted.claimed = false;
-    if (reason === "no-click-stream") this.releaseStream();
-  }
-
-  async showFloatingHere(request: FloatingRequest): Promise<FloatingFailure | null> {
-    const failure = await this.prepareFloating();
-    if (this.disposed) return "helper-failed";
-    if (failure) return failure;
-    const attempted = this.session;
-    if (!attempted?.claimed) return "no-click-stream";
-    try {
-      const result = await this.deps.showFloating({ ...request, clientId: this.deps.clientId });
-      if (this.disposed) return "helper-failed";
-      if (result.ok) return null;
-      this.resetAfterFailure(result.reason, attempted);
-      return result.reason;
-    } catch {
-      return "helper-failed";
-    }
+  showFloatingHere(request: FloatingRequest): Promise<FloatingFailure | null> {
+    return this.floating.show(request);
   }
 
   private surfaces(): FloatingSurface[] {
@@ -231,7 +159,6 @@ class Runtime {
     }
     return mostUseful(failures);
   }
-
   private showToast(request: Omit<ToastCardRequest, "onPress">): boolean {
     if (this.disposed) return false;
     try {
@@ -394,7 +321,6 @@ class Runtime {
     clearInterval(this.timer);
     this.lifetime.abort();
     this.observer.dispose();
-    this.releaseStream();
   }
 }
 
