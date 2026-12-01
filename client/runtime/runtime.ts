@@ -7,6 +7,7 @@ import type {
   ElectAlertInput, FloatingClick, FloatingFailure, FloatingOutcome, LoadSoundResult, ReportClientInput, ShowFloatingInput, SoundError,
 } from "../../shared/contracts";
 import { createHostObserver, type AgentInfo, type HostObserver, type HostSummary, type ResolveApi } from "./observer";
+import { createPresence, type Presence } from "./presence";
 import { isSilentPlan, planAlert, type AlertPlan, type AlertSource } from "./routing";
 import { AlertSettingsSchema, type AlertKind, type AlertSettings, type FloatingCorner } from "../../shared/settings";
 
@@ -90,7 +91,7 @@ interface ClickSession {
 }
 
 const SAMPLE_SETTINGS = AlertSettingsSchema.parse({});
-export const USE_REPORT_INTERVAL_MS = 5000;
+export { USE_REPORT_INTERVAL_MS } from "./presence";
 
 // A daemon on another machine answers no-window, so any other failure says more about why no card showed.
 function mostUseful(failures: readonly FloatingFailure[]): FloatingFailure {
@@ -111,14 +112,10 @@ class Runtime {
   private preparation: Promise<FloatingFailure | null> | undefined;
   private readonly observer: HostObserver;
   private readonly timer: ReturnType<typeof setInterval>;
-  private presence: StreamHandle | null = null;
-  private key: string | null = null;
+  private readonly presence: Presence;
   private hosts: readonly HostSummary[] = [];
-  private onlineHostIds = "";
   private hostStatus = new Map<string, string>();
-  private readonly removeUseListener: () => void;
-  private useTimer: ReturnType<typeof setTimeout> | null = null;
-  private usedSinceReport = false;
+  private readonly lifetime = new AbortController();
   private readonly ownSurface: FloatingSurface = { showFloating: (request) => this.showFloatingHere(request) };
   private lastSurface: FloatingSurface | null = null;
 
@@ -126,82 +123,14 @@ class Runtime {
     this.observer = createHostObserver({ resolveApi: deps.resolveApi, onAttention: (host, signal) => this.deliver(host, signal) });
     this.timer = setInterval(() => {
       this.observer.sync();
-      this.openPresence();
     }, 5000);
-    this.removeUseListener = deps.onWindowUse(() => this.onUse());
-    this.openPresence();
+    this.presence = createPresence({ port: deps, clientId: deps.clientId, signal: this.lifetime.signal });
     void this.prewarm();
-  }
-
-  private dropPresence(opening: StreamHandle): void {
-    if (this.presence !== opening) return;
-    this.presence = null;
-    opening.release();
-    this.setKey(null);
-  }
-
-  private setKey(key: string | null): void {
-    if (key === this.key) return;
-    this.key = key;
-    this.deps.rankChanged();
-  }
-
-  private attached(opening: StreamHandle | undefined, key: string | null): void {
-    if (this.disposed || !opening || this.presence !== opening) return;
-    this.setKey(key);
-    this.report();
-  }
-
-  private openPresence(): void {
-    if (this.disposed || this.presence) return;
-    let opening: StreamHandle | undefined;
-    try {
-      opening = this.deps.openPresence(
-        (key) => this.attached(opening, key),
-        () => opening && this.dropPresence(opening),
-      );
-    } catch {
-      return;
-    }
-    const stream = opening;
-    this.presence = stream;
-    stream.ready.catch(() => this.dropPresence(stream));
   }
 
   private onlineIds(): string[] {
     return [...this.hostStatus].filter(([, status]) => status === "online").map(([id]) => id);
   }
-
-  private onUse(): void {
-    if (this.disposed) return;
-    if (this.useTimer) {
-      this.usedSinceReport = true;
-      return;
-    }
-    this.report(true);
-    this.useTimer = setTimeout(() => {
-      this.useTimer = null;
-      if (!this.usedSinceReport) return;
-      this.usedSinceReport = false;
-      this.onUse();
-    }, USE_REPORT_INTERVAL_MS);
-  }
-
-  private report(used = false): void {
-    if (this.disposed) return;
-    void this.deps
-      .reportClient({ clientId: this.deps.clientId, used, hostIds: this.onlineIds() })
-      .catch(() => {});
-  }
-
-  private async elected(host: HostSummary): Promise<boolean> {
-    try {
-      return await this.deps.electAlert({ clientId: this.deps.clientId, hostId: host.serverId });
-    } catch {
-      return true;
-    }
-  }
-
   private releaseStream(): void {
     const stream = this.session?.stream;
     this.session = null;
@@ -392,7 +321,7 @@ class Runtime {
       const kind = signalKind(signal);
       const { agent, plan } = await this.plan(host, signal, settings);
       if (!this.leading() || isSilentPlan(plan)) return;
-      if (!(await this.elected(host)) || !this.leading()) return;
+      if (!(await this.presence.isElected(host.serverId)) || !this.leading()) return;
       if (plan.sound !== null) void this.testSound(kind, plan.sound).catch(() => {});
       await this.deliverCard(host, signal, agent, settings, plan.visual);
     } catch {}
@@ -419,7 +348,7 @@ class Runtime {
   }
 
   rank(): string | null {
-    return this.key;
+    return this.presence.rank();
   }
 
   syncRole(): void {
@@ -430,10 +359,7 @@ class Runtime {
     this.hosts = hosts;
     this.hostStatus = new Map(hosts.map((host) => [host.serverId, host.status]));
     this.syncRole();
-    const online = this.onlineIds().sort().join(",");
-    if (online === this.onlineHostIds) return;
-    this.onlineHostIds = online;
-    this.report();
+    this.presence.setOnlineHosts(this.onlineIds());
   }
 
   private async sampleSettings(): Promise<AlertSettings> {
@@ -466,11 +392,7 @@ class Runtime {
   dispose(): void {
     this.disposed = true;
     clearInterval(this.timer);
-    this.removeUseListener();
-    if (this.useTimer) clearTimeout(this.useTimer);
-    this.presence?.release();
-    this.presence = null;
-    this.setKey(null);
+    this.lifetime.abort();
     this.observer.dispose();
     this.releaseStream();
   }
