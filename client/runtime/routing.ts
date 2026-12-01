@@ -1,4 +1,4 @@
-import type { AlertKind, AlertRule, AlertSettings } from "./settings";
+import type { AlertKind, AlertRule, AlertSettings } from "../../shared/settings";
 
 export interface AlertSource {
   provider: string | null;

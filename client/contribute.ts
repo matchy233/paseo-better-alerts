@@ -1,6 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { JUMP_SCREEN_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
-import { createAlertsRuntime, type AlertsRuntime } from "../shared/runtime";
+import { createAlertsRuntime, type AlertsRuntime } from "./runtime/runtime";
 import { addAlertCommands } from "./commands";
 import { createEffects, createSelfPeer } from "./effects";
 import { createJumpScreen } from "./jump-screen";

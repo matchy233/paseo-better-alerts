@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { planAlert, sameComposer } from "../../shared/routing";
-import { ALERT_KINDS, AlertSettingsSchema, type AlertSettings } from "../../shared/settings";
+import { planAlert, sameComposer } from "../../../client/runtime/routing";
+import { ALERT_KINDS, AlertSettingsSchema, type AlertSettings } from "../../../shared/settings";
 
 const source = { provider: null, projectId: null, subagent: false };
 const context = { windowFocused: false, agentFocused: false, floatingReady: true, source };

@@ -13,7 +13,7 @@ import {
 import { useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { View } from "react-native";
 import type { SoundError } from "../shared/contracts";
-import type { AlertsRuntime, SoundOutcome, TestOutcome } from "../shared/runtime";
+import type { AlertsRuntime, SoundOutcome, TestOutcome } from "./runtime/runtime";
 import { RulesSection, type RuleKind } from "./rules-section";
 import { SettingsTabBar, type SettingsTab } from "./settings-tabs";
 import type { SettingsRole } from "./window";

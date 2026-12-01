@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import {
   AttentionEventSchema, TerminalAttentionEventSchema, describeAlert, describeTerminalAlert, sampleCard, signalKind,
-} from "../../shared/attention";
+} from "../../../client/runtime/attention";
 
 const host = { serverId: "remote", label: "Build host" };
 const event = { agentId: "agent", timestamp: "2026-01-01T00:00:00Z" };

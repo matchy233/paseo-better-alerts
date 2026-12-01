@@ -1,7 +1,7 @@
 import type { PaseoApi } from "@getpaseo/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { ATTENTION_EVENT, TERMINAL_ATTENTION_EVENT } from "../../shared/attention";
-import { createHostObserver, type AttentionApi, type AttentionObserver } from "../../shared/observer";
+import { ATTENTION_EVENT, TERMINAL_ATTENTION_EVENT } from "../../../client/runtime/attention";
+import { createHostObserver, type AttentionApi, type AttentionObserver } from "../../../client/runtime/observer";
 
 const check = (api: PaseoApi): AttentionApi => api;
 void check;

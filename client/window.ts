@@ -1,11 +1,11 @@
 import type { PluginComposer, PluginComposerSelector } from "@getpaseo/plugin/client";
 import type { ToastApi } from "@getpaseo/plugin/client/ui";
 import type { AlertThemeColors } from "../shared/alerts";
-import type { HostSummary } from "../shared/observer";
-import { byRank, createPeerRegistry, leads, type Peer, type PeerRegistry } from "../shared/peers";
-import { sameComposer } from "../shared/routing";
-import type { FloatingSurface } from "../shared/runtime";
-import { copySettings, type SettingsStore } from "../shared/settings-sync";
+import type { HostSummary } from "./runtime/observer";
+import { byRank, createPeerRegistry, leads, type Peer, type PeerRegistry } from "./runtime/peers";
+import { sameComposer } from "./runtime/routing";
+import type { FloatingSurface } from "./runtime/runtime";
+import { copySettings, type SettingsStore } from "./runtime/settings-sync";
 
 /** Shared by every copy in the window, including other builds: change the shape only with a new WINDOW_KEY. */
 export interface WindowPeer extends Peer, FloatingSurface {

@@ -1,4 +1,4 @@
-import type { AlertKind } from "./settings";
+import type { AlertKind } from "../../shared/settings";
 
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 

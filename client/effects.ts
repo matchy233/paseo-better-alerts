@@ -4,9 +4,9 @@ import type { AgentTarget } from "../shared/alerts";
 import {
   claimWindowRpc, electAlertRpc, floatingClicksSubscription, loadSoundRpc, presenceSubscription, reportClientRpc, showFloatingRpc,
 } from "../shared/contracts";
-import { leads } from "../shared/peers";
-import type { AlertsRuntime, AlertsRuntimeDeps } from "../shared/runtime";
-import type { SettingsStore } from "../shared/settings-sync";
+import { leads } from "./runtime/peers";
+import type { AlertsRuntime, AlertsRuntimeDeps } from "./runtime/runtime";
+import type { SettingsStore } from "./runtime/settings-sync";
 import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
 import { desktopPlatform, isWindowFocused, markWindowTitle, onWindowUse, showToastCard } from "./web";

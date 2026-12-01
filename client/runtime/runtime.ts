@@ -1,14 +1,14 @@
-import { floatingThemeFor, type AgentTarget, type AlertCard, type AlertTarget, type AlertThemeColors, type FloatingTheme } from "./alerts";
+import { floatingThemeFor, type AgentTarget, type AlertCard, type AlertTarget, type AlertThemeColors, type FloatingTheme } from "../../shared/alerts";
 import {
   attentionTarget, describeAlert, describeTerminalAlert, sampleCard, signalKind, signalWorkspaceId, type AlertSignal,
 } from "./attention";
 import { chimeBase64 } from "./chimes";
 import type {
   ClaimWindowResult, ElectAlertInput, FloatingClick, FloatingFailure, LoadSoundResult, ReportClientInput, ShowFloatingInput, ShowFloatingResult, SoundError,
-} from "./contracts";
+} from "../../shared/contracts";
 import { createHostObserver, type AgentInfo, type HostSummary, type ResolveApi } from "./observer";
 import { isSilentPlan, planAlert, type AlertPlan, type AlertSource } from "./routing";
-import { AlertSettingsSchema, type AlertKind, type AlertSettings, type FloatingCorner } from "./settings";
+import { AlertSettingsSchema, type AlertKind, type AlertSettings, type FloatingCorner } from "../../shared/settings";
 
 export interface ToastCardRequest {
   card: AlertCard;

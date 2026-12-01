@@ -1,4 +1,4 @@
-import type { AlertSettings } from "./settings";
+import type { AlertSettings } from "../../shared/settings";
 
 export interface StoredSettings {
   revision: string;

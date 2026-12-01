@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ATTENTION_EVENT, TERMINAL_ATTENTION_EVENT } from "../../shared/attention";
-import type { FloatingFailure } from "../../shared/contracts";
-import type { AttentionApi, AttentionObserver } from "../../shared/observer";
-import { createAlertsRuntime, USE_REPORT_INTERVAL_MS, type AlertsRuntime, type AlertsRuntimeDeps } from "../../shared/runtime";
-import { AlertSettingsSchema } from "../../shared/settings";
+import { ATTENTION_EVENT, TERMINAL_ATTENTION_EVENT } from "../../../client/runtime/attention";
+import type { FloatingFailure } from "../../../shared/contracts";
+import type { AttentionApi, AttentionObserver } from "../../../client/runtime/observer";
+import { createAlertsRuntime, USE_REPORT_INTERVAL_MS, type AlertsRuntime, type AlertsRuntimeDeps } from "../../../client/runtime/runtime";
+import { AlertSettingsSchema } from "../../../shared/settings";
 
 const host = { serverId: "server", label: "Test", status: "online" };
 const target = { type: "agent" as const, hostId: "server", agentId: "agent", workspaceId: null };

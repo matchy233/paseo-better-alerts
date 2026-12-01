@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { ALERT_BADGE, type AgentTarget, type AlertCard, type WorkspaceTarget } from "./alerts";
-import type { AlertKind } from "./settings";
+import { ALERT_BADGE, type AgentTarget, type AlertCard, type WorkspaceTarget } from "../../shared/alerts";
+import type { AlertKind } from "../../shared/settings";
 
 export const ATTENTION_EVENT = "agent_attention_required";
 

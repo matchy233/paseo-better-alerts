@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { chimeBase64, CHIME_SAMPLE_RATE, encodeBase64, synthesizeChime } from "../../shared/chimes";
-import { ALERT_KINDS } from "../../shared/settings";
+import { chimeBase64, CHIME_SAMPLE_RATE, encodeBase64, synthesizeChime } from "../../../client/runtime/chimes";
+import { ALERT_KINDS } from "../../../shared/settings";
 
 it.each(ALERT_KINDS)("synthesizes a deterministic, bounded PCM WAV for %s", (kind) => {
   const bytes = Buffer.from(synthesizeChime(kind));
