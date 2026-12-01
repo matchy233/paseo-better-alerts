@@ -14,6 +14,8 @@
   ·
   <a href="#settings">Settings</a>
   ·
+  <a href="#more-than-one-host">More than one host</a>
+  ·
   <a href="#turn-off-paseos-own-notifications">Avoid double alerts</a>
   ·
   <a href="#limits">Limits</a>
@@ -96,7 +98,7 @@ Where the card appears:
 
 Requires Paseo **0.18.0** or later on every connected host, with plugins enabled on the daemon (**Settings → Plugins**).
 
-Install Better alerts on **one** host. For floating cards, pick the daemon that runs on the same Windows machine as Paseo Desktop. A second install on another host gives a second set of alerts.
+Install Better alerts on the daemon that runs on the same Windows machine as Paseo Desktop: floating cards need it there. To get floating cards on several computers, install it on each one; see [More than one host](#more-than-one-host).
 
 ```bash
 paseo plugin install git:matchy233/paseo-better-alerts
@@ -121,7 +123,7 @@ Open the **Alerts** row in the sidebar, or **Better alerts** under **Settings �
 | --- | --- | --- | --- |
 | General | **Alert style** | Visual + sound, Visual only, Sound only, Off | Visual + sound |
 | General | **Mute alerts** | on or off | off |
-| General | **Skip alerts for the agent I am viewing** | on or off, agents on the plugin host only | on |
+| General | **Skip alerts for the agent I am viewing** | on or off, agents on hosts that run Better alerts | on |
 | General | **Alert for subagents** | on or off, agents started by other agents | on |
 | General | **Show floating cards** | on or off | on |
 | General | **Corner** | Bottom right, Top right | Bottom right |
@@ -137,7 +139,7 @@ If a custom sound cannot load or play, the built-in chime plays instead. Each ev
 
 The Command Center adds **Test floating alert** and **Toggle mute alerts**. Unmuting restores the alert style you had.
 
-All windows connected to the plugin host share these settings. Change them from a browser or desktop window.
+All windows share the plugin host's settings. Change them from a browser or desktop window.
 
 ### Provider and project rules
 
@@ -155,6 +157,18 @@ The **Providers** and **Projects** tabs list the agent providers and projects on
 - Rules never turn on an event that is switched off.
 - If an agent's details cannot be read within 1.5 seconds, its alert uses the event defaults.
 
+## More than one host
+
+If you use Paseo Desktop on several computers, install Better alerts on each computer's daemon, at the same version. The copies then work as one:
+
+- **One copy sends the alerts.** In every window, the copies pick the same one automatically; you cannot choose it. Each event still alerts once, in the window used most recently (see [Limits](#limits)). Elsewhere in this README, *the plugin host* means the host whose copy sends the alerts.
+- **Floating cards follow you.** The sending copy asks its own daemon to draw the card, then the other copies' daemons, so the card appears on the Windows machine where the alerting window is. If no daemon on that machine runs Better alerts, the card appears inside the app instead.
+- **One set of settings.** The sending copy's settings apply. Its settings page starts with **⭐ Alerts in this window are sent from this host**. On the other hosts the page shows **📨 Alerts in this window run from another host** and an **Open active settings** button instead of the settings. The other copies copy the active settings every few seconds, so a copy that takes over alerts the same way. The **Alerts** row and **Toggle mute alerts** always change the active settings.
+- **Automatic takeover.** When the sending host's daemon disconnects, or Better alerts is turned off there, another copy takes over within seconds.
+- **Skipping the agent you are viewing** covers agents on every host that runs Better alerts.
+
+If the copies cannot agree, each one alerts on its own: an alert may arrive twice, but none is lost.
+
 ## Turn off Paseo's own notifications
 
 To avoid getting every alert twice on a computer, open Paseo's **Settings → Notifications** and either turn off **Enable notifications**, or turn off these five:
@@ -169,10 +183,10 @@ Paseo saves these switches per device. Leave them on in the phone app: Better al
 
 ## Limits
 
-- **One window alerts per event.** Of all browser and desktop windows connected to the plugin host, the one used most recently (switched to, clicked or typed in) alerts, or the one connected longest if none was used. When it closes, another takes over, also after the plugin host restarts. The plugin cannot tell computers apart, so the alerting window can be on another computer. Test buttons always act in the window where you press them.
+- **One window alerts per event.** Of all browser and desktop windows connected to the plugin host, the one used most recently (switched to, clicked or typed in) alerts, or the one connected longest if none was used. When it closes, another takes over, also after the plugin host restarts. The election cannot tell computers apart, so the alerting window can be on another computer. Test buttons always act in the window where you press them.
 - **Browsers need one click first.** A browser tab plays sounds only after you have interacted with the page once. Pressing **Test sound** counts.
 - **One alert per pending permission.** Further permission requests while one is pending leave that alert unchanged.
-- **Terminals on screen still alert.** Paseo does not tell plugins which terminal has focus. Skipping the focused agent only applies to agents on the plugin host.
+- **Terminals on screen still alert.** Paseo does not tell plugins which terminal has focus. Skipping the focused agent only applies to agents on hosts that run Better alerts.
 
 <details>
 <summary>When alerts are inactive</summary>
@@ -191,8 +205,9 @@ Paseo saves these switches per device. Leave them on in the phone app: Better al
 - To apply rules and the subagent switch, Better alerts reads an agent's provider, workspace, project and parent agent from its host.
 - The **Providers** and **Projects** tabs read those lists from the plugin host. A saved rule keeps the provider or project name and its sound paths in the plugin settings.
 - The plugin host reads custom sound files and sends their bytes to the window that asked, which can be on another device.
-- The plugin host passes card text to a local Windows helper (PowerShell with WPF) that draws floating cards.
+- The daemon that draws a floating card passes its text to a local Windows helper (PowerShell with WPF).
 - The window briefly puts a random token in its title so the helper can find it.
+- With several copies, each daemon sends the window a short hash of its machine name, platform and home folder, so every window picks the same copy. The copies share settings and card requests inside the window.
 
 Nothing leaves Paseo and its local helper.
 
