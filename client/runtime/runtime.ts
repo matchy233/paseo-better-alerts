@@ -210,7 +210,8 @@ class Runtime {
     return outcome;
   }
 
-  private planContext(host: HostSummary, signal: AlertSignal, source: AlertSource) {
+  private planContext(input: { host: HostSummary; signal: AlertSignal; source: AlertSource }) {
+    const { host, signal, source } = input;
     return {
       windowFocused: this.deps.isWindowFocused(),
       agentFocused:
@@ -220,13 +221,17 @@ class Runtime {
     };
   }
 
-  private async projectId(host: HostSummary, workspaceId: string | null, settings: AlertSettings): Promise<string | null> {
+  private async projectId(input: { host: HostSummary; workspaceId: string | null; settings: AlertSettings }): Promise<string | null> {
+    const { host, workspaceId, settings } = input;
     if (workspaceId === null || Object.keys(settings.projectRules).length === 0) return null;
     return this.observer.projectId(host.serverId, workspaceId);
   }
 
-  private async alertSource(host: HostSummary, signal: AlertSignal, agent: AgentInfo | null, settings: AlertSettings): Promise<AlertSource> {
-    const projectId = await this.projectId(host, signalWorkspaceId(signal, agent?.workspaceId ?? null), settings);
+  private async alertSource(input: {
+    host: HostSummary; signal: AlertSignal; agent: AgentInfo | null; settings: AlertSettings;
+  }): Promise<AlertSource> {
+    const { host, signal, agent, settings } = input;
+    const projectId = await this.projectId({ host, workspaceId: signalWorkspaceId(signal, agent?.workspaceId ?? null), settings });
     return { provider: agent?.provider ?? null, projectId, subagent: agent?.subagent ?? false };
   }
 
@@ -234,10 +239,11 @@ class Runtime {
     return signal.source === "agent" ? this.observer.agentInfo(host.serverId, signal.event.agentId) : Promise.resolve(null);
   }
 
-  private async plan(host: HostSummary, signal: AlertSignal, settings: AlertSettings) {
+  private async plan(input: { host: HostSummary; signal: AlertSignal; settings: AlertSettings }) {
+    const { host, signal, settings } = input;
     const agent = await this.agentInfo(host, signal);
-    const source = await this.alertSource(host, signal, agent, settings);
-    return { agent, plan: planAlert(settings, signalKind(signal), this.planContext(host, signal, source)) };
+    const source = await this.alertSource({ host, signal, agent, settings });
+    return { agent, plan: planAlert(settings, signalKind(signal), this.planContext({ host, signal, source })) };
   }
 
   private async deliver(host: HostSummary, signal: AlertSignal): Promise<void> {
@@ -245,25 +251,27 @@ class Runtime {
       const settings = await this.deps.readSettings();
       if (!this.leading() || !settings) return;
       const kind = signalKind(signal);
-      const { agent, plan } = await this.plan(host, signal, settings);
+      const { agent, plan } = await this.plan({ host, signal, settings });
       if (!this.leading() || isSilentPlan(plan)) return;
       if (!(await this.presence.isElected(host.serverId)) || !this.leading()) return;
       if (plan.sound !== null) void this.testSound(kind, plan.sound).catch(() => {});
-      await this.deliverCard(host, signal, agent, settings, plan.visual);
+      await this.deliverCard({ host, signal, agent, settings, surface: plan.visual });
     } catch {}
   }
 
-  private describe(host: HostSummary, signal: AlertSignal, agent: AgentInfo | null): AlertCard {
+  private describe(input: { host: HostSummary; signal: AlertSignal; agent: AgentInfo | null }): AlertCard {
+    const { host, signal, agent } = input;
     if (signal.source === "terminal") return describeTerminalAlert({ event: signal.event, host, sequence: ++this.sequence });
     return describeAlert({ event: signal.event, host, agentTitle: agent?.title ?? null, sequence: ++this.sequence });
   }
 
-  private async deliverCard(
-    host: HostSummary, signal: AlertSignal, agent: AgentInfo | null, settings: AlertSettings, surface: AlertPlan["visual"],
-  ): Promise<void> {
+  private async deliverCard(input: {
+    host: HostSummary; signal: AlertSignal; agent: AgentInfo | null; settings: AlertSettings; surface: AlertPlan["visual"];
+  }): Promise<void> {
+    const { host, signal, agent, settings, surface } = input;
     const theme = this.deps.theme();
     if (!theme || surface === "none") return;
-    const card = this.describe(host, signal, agent);
+    const card = this.describe({ host, signal, agent });
     const request = presentation(card, theme, settings);
     if (surface === "floating" && await this.showFloating(request) === null) return;
     this.showToast(request);
