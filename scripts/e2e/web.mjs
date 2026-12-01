@@ -183,6 +183,15 @@ try {
     await page.screenshot({ path: join(evidence, `cmd-${title.replace(/\W+/g, "-")}-${Date.now()}.png`) });
     await page.keyboard.press("Enter");
   }
+  // Paseo lists plugin Command Center items only on a route that names a host
+  // (app plugins/command-center/registration.tsx); the first-run home page shows none.
+  const hostUrl = pages.map((page) => page.url()).find((url) => /\/h\//.test(url));
+  record("a window reached a host route for the Command Center checks", Boolean(hostUrl), hostUrl ?? "");
+  if (hostUrl && !/\/h\//.test(pages[0].url())) {
+    await pages[0].goto(hostUrl);
+    await alertsRow(pages[0]).waitFor({ timeout: 60_000 });
+    await delay(3000);
+  }
   await command(pages[0], "Toggle mute alerts");
   let muteToast = true;
   try { await pages[0].getByText("Alerts muted.").first().waitFor({ timeout: 10_000 }); } catch { muteToast = false; }
