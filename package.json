@@ -16,7 +16,7 @@
     "shared/"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc -p tsconfig.client.json && tsc -p tsconfig.server.json && tsc -p tsconfig.json",
     "test": "vitest run",
     "smoke:floating": "node tests/smoke/run.mjs",
     "e2e:web": "node scripts/e2e/web.mjs",

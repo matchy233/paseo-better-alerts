@@ -149,7 +149,7 @@ class Observer {
     } catch {
       return null;
     } finally {
-      clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
     }
   }
 
