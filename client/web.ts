@@ -71,11 +71,11 @@ export function onWindowUse(listener: () => void): () => void {
 
 export function markWindowTitle(token: string): () => void {
   if (!isWeb()) return () => {};
-  const original = document.title;
-  const marked = `${original} ${token}`;
-  document.title = marked;
+  const mark = ` ${token}`;
+  document.title += mark;
   return () => {
-    if (document.title === marked) document.title = original;
+    const restored = document.title.replace(mark, "");
+    if (restored !== document.title) document.title = restored;
   };
 }
 
