@@ -11,6 +11,7 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import type { AlertKind, AlertRule, AlertSettings } from "../shared/settings";
+import { KIND_LABEL } from "./labels";
 import {
   byName, providerLabel, replaceRule, ruleHint, ruleTargets, withBehavior, withSounds, type Behavior, type RuleTarget,
 } from "./rule-model";
@@ -75,14 +76,6 @@ function useTargets(kind: RuleKind): Targets {
   }, [paseo, kind]);
   return targets;
 }
-
-const KIND_LABEL: Record<AlertKind, string> = {
-  needsInput: "Agent needs permission",
-  error: "Agent errored",
-  completion: "Agent finished",
-  terminalNeedsInput: "Terminal needs input",
-  terminalFinished: "Terminal finished",
-};
 
 function RuleCard(props: {
   target: RuleTarget;

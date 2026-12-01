@@ -35,8 +35,12 @@ async function readBounded(file: FileHandle): Promise<Buffer> {
   return bytes.subarray(0, offset);
 }
 
+function errorCode(error: unknown): string | undefined {
+  return typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : undefined;
+}
+
 function fileError(error: unknown): SoundError {
-  const code = (error as NodeJS.ErrnoException).code;
+  const code = errorCode(error);
   if (code === "ENOENT" || code === "ENOTDIR") return "not-found";
   if (code === "EISDIR") return "not-a-file";
   return "read-failed";

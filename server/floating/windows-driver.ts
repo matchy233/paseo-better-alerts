@@ -129,6 +129,11 @@ class WindowsDriver {
         this.settleShow(session, event.key, false);
         this.dismissals.forEach((listener) => listener(event.key));
         break;
+      default: {
+        const exhaustive: never = event;
+        void exhaustive;
+        break;
+      }
     }
   }
 

@@ -14,6 +14,7 @@ import { useRef, useState, useSyncExternalStore, type ComponentType, type ReactN
 import { View } from "react-native";
 import type { SoundError } from "../shared/contracts";
 import type { AlertsRuntime, SoundOutcome, TestOutcome } from "./runtime/runtime";
+import { KIND_LABEL } from "./labels";
 import { RulesSection, type RuleKind } from "./rules-section";
 import { SettingsTabBar, type SettingsTab } from "./settings-tabs";
 import type { SettingsRole } from "./window";
@@ -47,14 +48,6 @@ const SECONDS_OPTIONS = AUTO_DISMISS_SECONDS_OPTIONS.map((seconds) => ({
   value: String(seconds),
 }));
 const CARD_COUNT_OPTIONS = MAX_STACKED_CARDS_OPTIONS.map((count) => ({ label: String(count), value: String(count) }));
-
-const KIND_LABEL: Record<AlertKind, string> = {
-  needsInput: "Agent needs permission",
-  error: "Agent errored",
-  completion: "Agent finished",
-  terminalNeedsInput: "Terminal needs input",
-  terminalFinished: "Terminal finished",
-};
 
 const KIND_HINT: Record<AlertKind, string> = {
   needsInput: "Approvals, plans, and questions",
@@ -328,6 +321,10 @@ function TabContent(props: TabProps & { tab: TabId }) {
       return <RulesTab {...props} kind="provider" />;
     case "projects":
       return <RulesTab {...props} kind="project" />;
+    default: {
+      const exhaustive: never = props.tab;
+      return exhaustive;
+    }
   }
 }
 
@@ -382,7 +379,7 @@ function createSettingsEditor(runtime: AlertsRuntime): ComponentType<PluginSurfa
   return function AlertsSettingsEditor({ theme, layout }: PluginSurfaceProps) {
     const [tab, setTab] = useState<TabId>("general");
     const settings = useSettings(alertSettings);
-    const [errorRow, setErrorRow] = useState(null as RowKey | null);
+    const [errorRow, setErrorRow] = useState<RowKey | null>(null);
     const errorFor: ErrorFor = (row) => (row === errorRow ? settings.saveError : null);
 
     if (settings.status === "loading") {
