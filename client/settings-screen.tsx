@@ -11,6 +11,7 @@ import {
   type SettingsInputHandle,
 } from "@getpaseo/plugin/client/ui";
 import { useRef, useState, useSyncExternalStore, type ComponentType } from "react";
+import { View } from "react-native";
 import type { SoundError } from "../shared/contracts";
 import type { AlertsRuntime, SoundOutcome, TestOutcome } from "../shared/runtime";
 import { RulesSection, type RuleKind } from "./rules-section";
@@ -346,12 +347,14 @@ function FollowerNotice({ role }: { role: SettingsRole }) {
 
 function LeaderNotice() {
   return (
-    <SettingsCard>
-      <SettingsRow
-        label="Alerts in this window are sent from this host"
-        hint="Better alerts is installed on more than one host. This copy sends the alerts, and the copies on the other hosts follow these settings."
-      />
-    </SettingsCard>
+    <View style={{ marginBottom: 24 }}>
+      <SettingsCard>
+        <SettingsRow
+          label="⭐ Alerts in this window are sent from this host"
+          hint="Better alerts is installed on more than one host. This copy sends the alerts, and the copies on the other hosts follow these settings."
+        />
+      </SettingsCard>
+    </View>
   );
 }
 
