@@ -34,7 +34,7 @@ function fixture() {
   };
   const callbacks: { click: Parameters<AlertsRuntimeDeps["openClickStream"]>[0]; closed: () => void }[] = [];
   const release = vi.fn();
-  const presence: { attached: () => void; closed: () => void }[] = [];
+  const presence: { attached: (key: string | null) => void; closed: () => void }[] = [];
   const presenceRelease = vi.fn();
   const useListeners: (() => void)[] = [];
   const removeUse = vi.fn();
@@ -64,6 +64,8 @@ function fixture() {
       useListeners.push(listener);
       return removeUse;
     }),
+    isLeader: vi.fn(() => true),
+    rankChanged: vi.fn(),
   } satisfies AlertsRuntimeDeps;
   function start() {
     const runtime = createAlertsRuntime(deps);
@@ -425,7 +427,7 @@ it("opens presence at construction and reports on each presence event", async ()
   deps.reportClient.mockClear();
   runtime.setHosts([host, offline]);
   expect(deps.reportClient).not.toHaveBeenCalled();
-  presence[0].attached();
+  presence[0].attached(null);
   expect(deps.reportClient).toHaveBeenLastCalledWith({ clientId: "test", used: false, hostIds: ["server"] });
 });
 
@@ -466,7 +468,7 @@ it("survives a rejected report", async () => {
   deps.reportClient.mockRejectedValueOnce(new Error("away"));
   start();
   await vi.advanceTimersByTimeAsync(0);
-  presence[0].attached();
+  presence[0].attached(null);
   expect(deps.reportClient).toHaveBeenCalledTimes(2);
 });
 
@@ -541,7 +543,7 @@ it("releases presence and the use listener on dispose and then does nothing", as
   expect(presenceRelease).toHaveBeenCalledOnce();
   expect(removeUse).toHaveBeenCalledOnce();
   deps.reportClient.mockClear();
-  presence[0].attached();
+  presence[0].attached(null);
   useListeners[0]();
   await vi.advanceTimersByTimeAsync(10000);
   expect(deps.reportClient).not.toHaveBeenCalled();

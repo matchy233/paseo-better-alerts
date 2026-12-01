@@ -1,27 +1,20 @@
 import { getPaseoClient, type PluginClientContext } from "@getpaseo/plugin/client";
-import type { ToastApi } from "@getpaseo/plugin/client/ui";
 import { settingsRpc } from "@getpaseo/plugin";
-import type { AgentTarget, AlertThemeColors } from "../shared/alerts";
+import type { AgentTarget } from "../shared/alerts";
 import {
   claimWindowRpc, electAlertRpc, floatingClicksSubscription, loadSoundRpc, presenceSubscription, reportClientRpc, showFloatingRpc,
 } from "../shared/contracts";
-import { sameComposer } from "../shared/routing";
+import { leads } from "../shared/peers";
 import type { AlertsRuntimeDeps } from "../shared/runtime";
 import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
 import { desktopPlatform, isWindowFocused, markWindowTitle, onWindowUse, showToastCard } from "./web";
-
-export interface MountedState {
-  theme: AlertThemeColors | null;
-  hostId: string | null;
-  toast: ToastApi | null;
-}
+import { composerFor, isAgentFocused, type AlertsWindow, type WindowPeer } from "./window";
 
 const randomId = (prefix: string) =>
   `${prefix}${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
 
-export function createEffects(client: PluginClientContext) {
-  const mounted: MountedState = { theme: null, hostId: null, toast: null };
+export function createEffects(client: PluginClientContext, shared: AlertsWindow, self: WindowPeer) {
   const pendingJump: PendingJump = { target: null };
   const clientId = randomId("c");
 
@@ -59,7 +52,7 @@ export function createEffects(client: PluginClientContext) {
       return { ready: handle.ready, release: () => handle() };
     },
     openPresence(onAttached, onClosed) {
-      const handle = client.subscribe(presenceSubscription, { clientId }, onAttached, { onClosed });
+      const handle = client.subscribe(presenceSubscription, { clientId }, (event) => onAttached(event.key ?? null), { onClosed });
       return { ready: handle.ready, release: () => handle() };
     },
     reportClient: (input) => client.rpc(reportClientRpc, input).then(() => {}),
@@ -67,10 +60,8 @@ export function createEffects(client: PluginClientContext) {
     onWindowUse,
     desktopPlatform,
     isWindowFocused,
-    isAgentFocused: (target: AgentTarget) =>
-      target.hostId === mounted.hostId &&
-      sameComposer(client.composers({ focused: true }), client.composers({ agentId: target.agentId })),
-    theme: () => mounted.theme,
+    isAgentFocused: (target: AgentTarget) => isAgentFocused(shared, target.agentId),
+    theme: () => shared.theme,
     showToast: showToastCard,
     openTarget(target) {
       if (target.type === "workspace") {
@@ -85,11 +76,13 @@ export function createEffects(client: PluginClientContext) {
         pendingJump.target = target;
         client.openScreen({ screenId: JUMP_SCREEN_ID, params: { hostId: target.hostId, agentId: target.agentId } });
       };
-      const [composer] = target.hostId === mounted.hostId ? client.composers({ agentId: target.agentId }) : [];
+      const composer = composerFor(shared, target.agentId);
       if (composer) composer.focus().catch(jump);
       else jump();
     },
+    isLeader: () => leads(shared.registry, self),
+    rankChanged: () => shared.registry.changed(),
   };
 
-  return { deps, mounted, pendingJump };
+  return { deps, pendingJump };
 }

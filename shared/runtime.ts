@@ -39,10 +39,12 @@ export interface AlertsRuntimeDeps {
   theme(): AlertThemeColors | null;
   showToast(request: ToastCardRequest): boolean;
   openTarget(target: AlertTarget): void;
-  openPresence(onAttached: () => void, onClosed: () => void): ClickStream;
+  openPresence(onAttached: (key: string | null) => void, onClosed: () => void): ClickStream;
   reportClient(input: ReportClientInput): Promise<void>;
   electAlert(input: ElectAlertInput): Promise<boolean>;
   onWindowUse(listener: () => void): () => void;
+  isLeader(): boolean;
+  rankChanged(): void;
 }
 
 export interface SoundOutcome {
@@ -56,6 +58,9 @@ export type TestOutcome =
 
 export interface AlertsRuntime {
   setHosts(hosts: readonly HostSummary[]): void;
+  /** The daemon key while presence is attached; the window's copies elect the lowest as leader. */
+  rank(): string | null;
+  syncRole(): void;
   testSound(kind: AlertKind, soundPath: string): Promise<SoundOutcome>;
   testToast(): Promise<TestOutcome>;
   testFloating(): Promise<TestOutcome>;
@@ -85,6 +90,8 @@ class Runtime {
   private readonly observer: ReturnType<typeof createHostObserver>;
   private readonly timer: ReturnType<typeof setInterval>;
   private presence: ClickStream | null = null;
+  private key: string | null = null;
+  private hosts: readonly HostSummary[] = [];
   private onlineHostIds = "";
   private hostStatus = new Map<string, string>();
   private readonly removeUseListener: () => void;
@@ -106,6 +113,19 @@ class Runtime {
     if (this.presence !== opening) return;
     this.presence = null;
     opening.release();
+    this.setKey(null);
+  }
+
+  private setKey(key: string | null): void {
+    if (key === this.key) return;
+    this.key = key;
+    this.deps.rankChanged();
+  }
+
+  private attached(opening: ClickStream | undefined, key: string | null): void {
+    if (this.disposed || !opening || this.presence !== opening) return;
+    this.setKey(key);
+    this.report();
   }
 
   private openPresence(): void {
@@ -113,7 +133,7 @@ class Runtime {
     let opening: ClickStream | undefined;
     try {
       opening = this.deps.openPresence(
-        () => this.report(),
+        (key) => this.attached(opening, key),
         () => opening && this.dropPresence(opening),
       );
     } catch {
@@ -325,11 +345,11 @@ class Runtime {
   private async deliver(host: HostSummary, signal: AlertSignal): Promise<void> {
     try {
       const settings = await this.deps.readSettings();
-      if (this.disposed || !settings) return;
+      if (!this.leading() || !settings) return;
       const kind = signalKind(signal);
       const { agent, plan } = await this.plan(host, signal, settings);
-      if (this.disposed || isSilentPlan(plan)) return;
-      if (!(await this.elected(host)) || this.disposed) return;
+      if (!this.leading() || isSilentPlan(plan)) return;
+      if (!(await this.elected(host)) || !this.leading()) return;
       if (plan.sound !== null) void this.testSound(kind, plan.sound).catch(() => {});
       await this.deliverCard(host, signal, agent, settings, plan.visual);
     } catch {}
@@ -351,9 +371,22 @@ class Runtime {
     this.showToast(request);
   }
 
+  private leading(): boolean {
+    return !this.disposed && this.deps.isLeader();
+  }
+
+  rank(): string | null {
+    return this.key;
+  }
+
+  syncRole(): void {
+    this.observer.setHosts(this.leading() ? this.hosts : []);
+  }
+
   setHosts(hosts: readonly HostSummary[]): void {
+    this.hosts = hosts;
     this.hostStatus = new Map(hosts.map((host) => [host.serverId, host.status]));
-    this.observer.setHosts(hosts);
+    this.syncRole();
     const online = this.onlineIds().sort().join(",");
     if (online === this.onlineHostIds) return;
     this.onlineHostIds = online;
@@ -394,6 +427,7 @@ class Runtime {
     if (this.useTimer) clearTimeout(this.useTimer);
     this.presence?.release();
     this.presence = null;
+    this.setKey(null);
     this.observer.dispose();
     this.releaseStream();
   }
@@ -403,6 +437,8 @@ export function createAlertsRuntime(deps: AlertsRuntimeDeps): AlertsRuntime {
   const runtime = new Runtime(deps);
   return {
     setHosts: runtime.setHosts.bind(runtime),
+    rank: runtime.rank.bind(runtime),
+    syncRole: runtime.syncRole.bind(runtime),
     testSound: runtime.testSound.bind(runtime),
     testToast: runtime.testToast.bind(runtime),
     testFloating: runtime.testFloating.bind(runtime),

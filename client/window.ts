@@ -1,0 +1,57 @@
+import type { PluginComposer, PluginComposerSelector } from "@getpaseo/plugin/client";
+import type { ToastApi } from "@getpaseo/plugin/client/ui";
+import type { AlertThemeColors } from "../shared/alerts";
+import type { HostSummary } from "../shared/observer";
+import { createPeerRegistry, type Peer, type PeerRegistry } from "../shared/peers";
+import { sameComposer } from "../shared/routing";
+
+/** Shared by every copy in the window, including other builds: change the shape only with a new WINDOW_KEY. */
+export interface WindowPeer extends Peer {
+  syncRole(): void;
+  setHosts(hosts: readonly HostSummary[]): void;
+  composers(selector: PluginComposerSelector): readonly PluginComposer[];
+}
+
+export interface AlertsWindow {
+  registry: PeerRegistry<WindowPeer>;
+  hosts: readonly HostSummary[] | null;
+  theme: AlertThemeColors | null;
+  toast: ToastApi | null;
+}
+
+// Paseo loads one copy of this bundle per host into the same JS realm; only one copy's sidebar row mounts.
+const WINDOW_KEY = Symbol.for("paseo-better-alerts.window.v1");
+
+export function alertsWindow(scope: object = globalThis): AlertsWindow {
+  const slots = scope as Record<symbol, AlertsWindow | undefined>;
+  slots[WINDOW_KEY] ??= { registry: createPeerRegistry<WindowPeer>(), hosts: null, theme: null, toast: null };
+  return slots[WINDOW_KEY];
+}
+
+export function joinWindow(shared: AlertsWindow, peer: WindowPeer): () => void {
+  const unsubscribe = shared.registry.subscribe(() => peer.syncRole());
+  const leave = shared.registry.join(peer);
+  if (shared.hosts) peer.setHosts(shared.hosts);
+  return () => {
+    unsubscribe();
+    leave();
+  };
+}
+
+export function publishHosts(shared: AlertsWindow, hosts: readonly HostSummary[]): void {
+  shared.hosts = hosts;
+  for (const peer of shared.registry.peers()) peer.setHosts(hosts);
+}
+
+export function composerFor(shared: AlertsWindow, agentId: string): PluginComposer | undefined {
+  for (const peer of shared.registry.peers()) {
+    const [composer] = peer.composers({ agentId });
+    if (composer) return composer;
+  }
+  return undefined;
+}
+
+export function isAgentFocused(shared: AlertsWindow, agentId: string): boolean {
+  return shared.registry.peers().some((peer) =>
+    sameComposer(peer.composers({ focused: true }), peer.composers({ agentId })));
+}

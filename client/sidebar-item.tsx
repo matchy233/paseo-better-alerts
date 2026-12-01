@@ -1,34 +1,28 @@
 import { useHosts, useSettings, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { SidebarRow, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, type ComponentType } from "react";
-import type { AlertsRuntime } from "../shared/runtime";
+import type { AlertThemeColors } from "../shared/alerts";
 import { alertSettings } from "../shared/settings";
-import type { MountedState } from "./effects";
+import { publishHosts, type AlertsWindow } from "./window";
 
-export function useMountedState(mounted: MountedState, props: { theme: MountedState["theme"]; hostId: string }) {
+function usePublishedWindowState(shared: AlertsWindow, theme: AlertThemeColors) {
   const toast = useToast();
-  const { theme, hostId } = props;
+  const hosts = useHosts();
   useEffect(() => {
-    mounted.theme = theme;
-    mounted.hostId = hostId;
-    mounted.toast = toast;
-  }, [mounted, theme, hostId, toast]);
+    shared.theme = theme;
+    shared.toast = toast;
+  }, [shared, theme, toast]);
+  useEffect(() => {
+    publishHosts(shared, hosts);
+  }, [shared, hosts]);
 }
 
-export function createSidebarItem(input: {
-  runtime: AlertsRuntime;
-  mounted: MountedState;
-  openSettings(): void;
-}): ComponentType<PluginSidebarItemProps> {
-  const { runtime, mounted, openSettings } = input;
-  return function AlertsSidebarItem({ theme, host }: PluginSidebarItemProps) {
-    const hosts = useHosts();
+export function createSidebarItem(input: { shared: AlertsWindow; openSettings(): void }): ComponentType<PluginSidebarItemProps> {
+  const { shared, openSettings } = input;
+  return function AlertsSidebarItem({ theme }: PluginSidebarItemProps) {
     const settings = useSettings(alertSettings);
     const muted = settings.status === "ready" && settings.values.muted;
-    useMountedState(mounted, { theme: theme.colors, hostId: host.id });
-    useEffect(() => {
-      runtime.setHosts(hosts);
-    }, [hosts]);
+    usePublishedWindowState(shared, theme.colors);
     return <SidebarRow icon={muted ? "BellOff" : "Bell"} label="Alerts" onPress={openSettings} />;
   };
 }

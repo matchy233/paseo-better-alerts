@@ -2,7 +2,7 @@ import { settingsRpc } from "@getpaseo/plugin";
 import type { PluginClientContext, PluginGlobalCommandContext } from "@getpaseo/plugin/client";
 import type { AlertsRuntime } from "../shared/runtime";
 import { AlertSettingsSchema, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
-import type { MountedState } from "./effects";
+import type { AlertsWindow } from "./window";
 import { TEST_FAILURE_TEXT } from "./settings-screen";
 
 async function toggleMute(rpc: PluginGlobalCommandContext["rpc"]) {
@@ -16,8 +16,8 @@ async function toggleMute(rpc: PluginGlobalCommandContext["rpc"]) {
   return written.status === "saved" ? muted : null;
 }
 
-export function addAlertCommands(input: { client: PluginClientContext; runtime: AlertsRuntime; mounted: MountedState }) {
-  const { client, runtime, mounted } = input;
+export function addAlertCommands(input: { client: PluginClientContext; runtime: AlertsRuntime; shared: AlertsWindow }) {
+  const { client, runtime, shared } = input;
   return [
     client.addCommandCenterItem({
       id: "test-floating-alert",
@@ -28,7 +28,7 @@ export function addAlertCommands(input: { client: PluginClientContext; runtime: 
         const outcome = await runtime.testFloating();
         if (outcome.ok) return;
         if (outcome.reason === "no-theme") client.openSettings(SETTINGS_SCREEN_ID);
-        else mounted.toast?.error(TEST_FAILURE_TEXT[outcome.reason]);
+        else shared.toast?.error(TEST_FAILURE_TEXT[outcome.reason]);
       },
     }),
     client.addCommandCenterItem({
@@ -38,8 +38,8 @@ export function addAlertCommands(input: { client: PluginClientContext; runtime: 
       context: "global",
       async onSelect({ rpc }) {
         const muted = await toggleMute(rpc).catch(() => null);
-        if (muted === null) mounted.toast?.error("Alerts mute could not be changed.");
-        else mounted.toast?.show(muted ? "Alerts muted." : "Alerts unmuted.");
+        if (muted === null) shared.toast?.error("Alerts mute could not be changed.");
+        else shared.toast?.show(muted ? "Alerts muted." : "Alerts unmuted.");
       },
     }),
   ];

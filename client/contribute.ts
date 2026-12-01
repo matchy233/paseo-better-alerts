@@ -1,22 +1,33 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { JUMP_SCREEN_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
-import { createAlertsRuntime } from "../shared/runtime";
+import { createAlertsRuntime, type AlertsRuntime } from "../shared/runtime";
 import { addAlertCommands } from "./commands";
 import { createEffects } from "./effects";
 import { createJumpScreen } from "./jump-screen";
 import { createSettingsScreen } from "./settings-screen";
 import { createSidebarItem } from "./sidebar-item";
 import { clearToastCards } from "./web";
+import { alertsWindow, joinWindow, type WindowPeer } from "./window";
 
 export function contributeAlerts(client: PluginClientContext): () => void {
-  const { deps, mounted, pendingJump } = createEffects(client);
-  const runtime = createAlertsRuntime(deps);
+  const shared = alertsWindow();
+  let runtime: AlertsRuntime | null = null;
+  const self: WindowPeer = {
+    rank: () => runtime?.rank() ?? null,
+    syncRole: () => runtime?.syncRole(),
+    setHosts: (hosts) => runtime?.setHosts(hosts),
+    composers: (selector) => client.composers(selector),
+  };
+  const { deps, pendingJump } = createEffects(client, shared, self);
+  const created = createAlertsRuntime(deps);
+  runtime = created;
+  const leaveWindow = joinWindow(shared, self);
   const removers = [
     client.addSettingsScreen({
       id: SETTINGS_SCREEN_ID,
       title: "Better alerts",
       icon: "Bell",
-      Component: createSettingsScreen(runtime),
+      Component: createSettingsScreen(created),
     }),
     client.addScreen({
       id: JUMP_SCREEN_ID,
@@ -26,13 +37,14 @@ export function contributeAlerts(client: PluginClientContext): () => void {
     client.addSidebarFooterItem({
       id: "alerts",
       title: "Alerts",
-      Component: createSidebarItem({ runtime, mounted, openSettings: () => client.openSettings(SETTINGS_SCREEN_ID) }),
+      Component: createSidebarItem({ shared, openSettings: () => client.openSettings(SETTINGS_SCREEN_ID) }),
     }),
-    ...addAlertCommands({ client, runtime, mounted }),
+    ...addAlertCommands({ client, runtime: created, shared }),
   ];
   return () => {
     for (const remove of removers) void remove();
-    runtime.dispose();
+    leaveWindow();
+    created.dispose();
     clearToastCards();
   };
 }
