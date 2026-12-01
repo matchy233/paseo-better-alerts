@@ -1,0 +1,123 @@
+import { SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import {
+  AUTO_DISMISS_SECONDS_OPTIONS, MAX_STACKED_CARDS_OPTIONS, type AlertMode, type FloatingCorner,
+} from "../../shared/settings";
+import { TestCard } from "./events-tab";
+import type { TabProps } from "./screen";
+
+const MODE_OPTIONS: { label: string; value: AlertMode }[] = [
+  { label: "Off", value: "off" },
+  { label: "Sound only", value: "sound" },
+  { label: "Visual only", value: "visual" },
+  { label: "Visual + sound", value: "visual-and-sound" },
+];
+const CORNER_OPTIONS: { label: string; value: FloatingCorner }[] = [
+  { label: "Bottom right", value: "bottom-right" },
+  { label: "Top right", value: "top-right" },
+];
+const SECONDS_OPTIONS = AUTO_DISMISS_SECONDS_OPTIONS.map((seconds) => ({
+  label: `${seconds} seconds`,
+  value: String(seconds),
+}));
+const CARD_COUNT_OPTIONS = MAX_STACKED_CARDS_OPTIONS.map((count) => ({ label: String(count), value: String(count) }));
+
+const PASEO_NOTIFICATIONS_TIP =
+  "Paseo's own notifications are separate. To avoid duplicates on this device, open Paseo's Settings > Notifications and turn off Agent needs permission, Agent errored, Agent finished, Terminal needs input and Terminal finished, or turn off Enable notifications. Those switches are saved per device. Better alerts does nothing in the iOS and Android apps, so leave them on in the phone: it keeps Paseo's own notifications.";
+
+export function GeneralTab(props: TabProps) {
+  const { values, update, errorFor, runtime } = props;
+  const seconds = (value: string) => AUTO_DISMISS_SECONDS_OPTIONS.find((option) => String(option) === value);
+  const count = (value: string) => MAX_STACKED_CARDS_OPTIONS.find((option) => String(option) === value);
+  return (
+    <>
+      <SettingsSection title="Alerts">
+        <SettingsCard>
+          <SettingsSelect
+            label="Alert style"
+            value={values.mode}
+            options={MODE_OPTIONS}
+            error={errorFor("mode")}
+            onValueChange={(mode) => update("mode", { mode })}
+          />
+          <SettingsSwitch
+            label="Mute alerts"
+            hint="Silences every alert until you turn this off."
+            value={values.muted}
+            error={errorFor("muted")}
+            onValueChange={(muted) => update("muted", { muted })}
+          />
+          <SettingsSwitch
+            label="Skip alerts for the agent I am viewing (this host only)"
+            value={values.suppressWhenAgentFocused}
+            error={errorFor("suppressWhenAgentFocused")}
+            onValueChange={(suppressWhenAgentFocused) =>
+              update("suppressWhenAgentFocused", { suppressWhenAgentFocused })
+            }
+          />
+          <SettingsSwitch
+            label="Alert for subagents"
+            hint="Agents started by other agents."
+            value={values.includeSubagents}
+            error={errorFor("includeSubagents")}
+            onValueChange={(includeSubagents) => update("includeSubagents", { includeSubagents })}
+          />
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title="Floating cards">
+        <SettingsCard>
+          <SettingsSwitch
+            label="Show floating cards"
+            hint="Cards need Paseo Desktop on Windows and appear while the Paseo window is not focused."
+            value={values.floatingEnabled}
+            error={errorFor("floatingEnabled")}
+            onValueChange={(floatingEnabled) => update("floatingEnabled", { floatingEnabled })}
+          />
+          <SettingsSelect
+            label="Corner"
+            hint="Corner, duration and count also apply to in-app alerts."
+            value={values.floatingCorner}
+            options={CORNER_OPTIONS}
+            error={errorFor("floatingCorner")}
+            onValueChange={(floatingCorner) => update("floatingCorner", { floatingCorner })}
+          />
+          <SettingsSelect
+            label="Dismiss after"
+            value={String(values.autoDismissSeconds)}
+            options={SECONDS_OPTIONS}
+            error={errorFor("autoDismissSeconds")}
+            onValueChange={(value) => {
+              const autoDismissSeconds = seconds(value);
+              if (autoDismissSeconds) update("autoDismissSeconds", { autoDismissSeconds });
+            }}
+          />
+          <SettingsSelect
+            label="Most cards at once"
+            value={String(values.maxStackedCards)}
+            options={CARD_COUNT_OPTIONS}
+            error={errorFor("maxStackedCards")}
+            onValueChange={(value) => {
+              const maxStackedCards = count(value);
+              if (maxStackedCards) update("maxStackedCards", { maxStackedCards });
+            }}
+          />
+        </SettingsCard>
+      </SettingsSection>
+
+      <TestCard runtime={runtime} />
+
+      <SettingsSection title="Tips">
+        <SettingsCard>
+          <SettingsRow
+            label="Paseo notifications"
+            hint={PASEO_NOTIFICATIONS_TIP}
+          />
+          <SettingsRow
+            label="Keep the Alerts row visible"
+            hint="Alerts stop when the Alerts row is hidden from the sidebar."
+          />
+        </SettingsCard>
+      </SettingsSection>
+    </>
+  );
+}

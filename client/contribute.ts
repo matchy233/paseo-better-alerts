@@ -4,7 +4,7 @@ import { createAlertsRuntime, type AlertsRuntime } from "./runtime/runtime";
 import { addAlertCommands } from "./commands";
 import { createEffects, createSelfPeer } from "./effects";
 import { createJumpScreen } from "./jump-screen";
-import { createSettingsScreen } from "./settings-screen";
+import { createSettingsScreen } from "./settings/screen";
 import { createSidebarItem } from "./sidebar-item";
 import { clearToastCards } from "./web";
 import { alertsWindow, followLeader, joinWindow, settingsRole } from "./window";

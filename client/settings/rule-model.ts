@@ -1,4 +1,4 @@
-import type { AlertKind, AlertRule, RuleMode } from "../shared/settings";
+import type { AlertKind, AlertRule, RuleMode } from "../../shared/settings";
 
 export type Behavior = "default" | RuleMode;
 export type Rules = Record<string, AlertRule>;

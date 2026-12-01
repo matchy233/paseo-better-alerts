@@ -3,7 +3,7 @@ import type { AlertsRuntime } from "./runtime/runtime";
 import { SETTINGS_SCREEN_ID } from "../shared/settings";
 import { toggleMuted } from "./runtime/settings-sync";
 import { actingCopy, type AlertsWindow, type WindowPeer } from "./window";
-import { TEST_FAILURE_TEXT } from "./settings-screen";
+import { TEST_FAILURE_TEXT } from "./settings/text";
 
 export function addAlertCommands(input: {
   client: PluginClientContext;

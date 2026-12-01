@@ -10,8 +10,8 @@ import {
   type SettingsInputHandle,
 } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
-import type { AlertKind, AlertRule, AlertSettings } from "../shared/settings";
-import { KIND_LABEL } from "./labels";
+import type { AlertKind, AlertRule, AlertSettings } from "../../shared/settings";
+import { KIND_LABEL } from "../labels";
 import {
   byName, providerLabel, replaceRule, ruleHint, ruleTargets, withBehavior, withSounds, type Behavior, type RuleTarget,
 } from "./rule-model";

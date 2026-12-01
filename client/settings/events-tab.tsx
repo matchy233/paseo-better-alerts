@@ -1,0 +1,139 @@
+import {
+  SettingsAction,
+  SettingsCard,
+  SettingsInput,
+  SettingsSection,
+  SettingsSwitch,
+  type SettingsInputHandle,
+} from "@getpaseo/plugin/client/ui";
+import { useRef, useState } from "react";
+import type { SoundError } from "../../shared/contracts";
+import { ALERT_KINDS, type AlertKind, type AlertSettings } from "../../shared/settings";
+import { KIND_LABEL } from "../labels";
+import type { AlertsRuntime, SoundOutcome, TestOutcome } from "../runtime/runtime";
+import type { ErrorFor, RowKey, TabProps, Update } from "./screen";
+import { TEST_FAILURE_TEXT } from "./text";
+
+const KIND_HINT: Record<AlertKind, string> = {
+  needsInput: "Approvals, plans, and questions",
+  error: "When an agent stops with an error",
+  completion: "When an agent completes a turn",
+  terminalNeedsInput: "When a terminal command is waiting for input",
+  terminalFinished: "When a terminal command finishes",
+};
+
+const SOUND_ERROR_TEXT: Record<SoundError, string> = {
+  "not-absolute": "the path must be absolute",
+  "unsupported-type": "only .wav and .mp3 files are supported",
+  "not-found": "the file was not found",
+  "not-a-file": "the path is not a file",
+  "too-large": "the file is larger than 1 MB",
+  "invalid-audio": "the file is not valid audio",
+  "read-failed": "the file could not be read",
+};
+
+function describeSound(outcome: SoundOutcome): string {
+  const fileNote = outcome.fileError ? `The custom sound was skipped: ${SOUND_ERROR_TEXT[outcome.fileError]}.` : "";
+  const played = {
+    custom: "Played the custom sound.",
+    builtin: "Played the built-in chime.",
+    none: "No sound played.",
+  }[outcome.played];
+  const playerNote = outcome.playerError ? `Player error: ${outcome.playerError}` : "";
+  return [played, fileNote, playerNote].filter(Boolean).join(" ");
+}
+
+function describeTest(outcome: TestOutcome): string {
+  return outcome.ok ? "Shown." : TEST_FAILURE_TEXT[outcome.reason];
+}
+
+function EventCard(props: {
+  kind: AlertKind;
+  values: AlertSettings;
+  update: Update;
+  errorFor: ErrorFor;
+  runtime: AlertsRuntime;
+}) {
+  const { kind, values, update, errorFor, runtime } = props;
+  const event = values.events[kind];
+  const input = useRef<SettingsInputHandle>(null);
+  const [result, setResult] = useState("");
+  const setEvent = (row: RowKey, change: Partial<AlertSettings["events"][AlertKind]>) =>
+    update(row, { events: { ...values.events, [kind]: { ...event, ...change } } });
+  const currentPath = () => input.current?.getText().trim() ?? event.soundPath;
+
+  return (
+    <SettingsCard>
+      <SettingsSwitch
+        label={KIND_LABEL[kind]}
+        hint={KIND_HINT[kind]}
+        value={event.enabled}
+        error={errorFor(`${kind}.enabled`)}
+        onValueChange={(enabled) => setEvent(`${kind}.enabled`, { enabled })}
+      />
+      <SettingsInput
+        key={event.soundPath}
+        ref={input}
+        label="Sound file"
+        hint="Absolute path to a .wav or .mp3 file, up to 1 MB. Leave empty for the built-in chime."
+        placeholder="Built-in chime"
+        initialValue={event.soundPath}
+        onChangeText={() => {}}
+      />
+      <SettingsAction
+        label="Use this sound file"
+        error={errorFor(`${kind}.soundPath`)}
+        actionLabel="Save"
+        onPress={() => setEvent(`${kind}.soundPath`, { soundPath: currentPath() })}
+      />
+      <SettingsAction
+        label="Test sound"
+        hint={result || "Plays the file in the box above, or the built-in chime."}
+        actionLabel="Test sound"
+        onPress={() => {
+          setResult("Playing…");
+          void runtime.testSound(kind, currentPath()).then((outcome) => setResult(describeSound(outcome)));
+        }}
+      />
+    </SettingsCard>
+  );
+}
+
+export function TestCard({ runtime }: { runtime: AlertsRuntime }) {
+  const [toastResult, setToastResult] = useState("");
+  const [floatingResult, setFloatingResult] = useState("");
+  return (
+    <SettingsSection title="Test">
+      <SettingsCard>
+        <SettingsAction
+          label="Test in-app alert"
+          hint={toastResult || "Shows a sample card inside Paseo."}
+          actionLabel="Test"
+          onPress={() => {
+            setToastResult("Showing…");
+            void runtime.testToast().then((outcome) => setToastResult(describeTest(outcome)));
+          }}
+        />
+        <SettingsAction
+          label="Test floating alert"
+          hint={floatingResult || "Shows a sample floating card on the desktop."}
+          actionLabel="Test"
+          onPress={() => {
+            setFloatingResult("Showing…");
+            void runtime.testFloating().then((outcome) => setFloatingResult(describeTest(outcome)));
+          }}
+        />
+      </SettingsCard>
+    </SettingsSection>
+  );
+}
+
+export function EventsTab({ values, update, errorFor, runtime }: TabProps) {
+  return (
+    <SettingsSection title="Events">
+      {ALERT_KINDS.map((kind) => (
+        <EventCard key={kind} kind={kind} values={values} update={update} errorFor={errorFor} runtime={runtime} />
+      ))}
+    </SettingsSection>
+  );
+}
