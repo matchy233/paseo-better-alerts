@@ -344,11 +344,28 @@ function FollowerNotice({ role }: { role: SettingsRole }) {
   );
 }
 
+function LeaderNotice() {
+  return (
+    <SettingsCard>
+      <SettingsRow
+        label="Alerts in this window are sent from this host"
+        hint="Better alerts is installed on more than one host. This copy sends the alerts, and the copies on the other hosts follow these settings."
+      />
+    </SettingsCard>
+  );
+}
+
 export function createSettingsScreen(runtime: AlertsRuntime, role: SettingsRole): ComponentType<PluginSurfaceProps> {
   const Editor = createSettingsEditor(runtime);
   return function AlertsSettingsScreen(props: PluginSurfaceProps) {
-    const following = useSyncExternalStore(role.subscribe, role.follows);
-    return following ? <FollowerNotice role={role} /> : <Editor {...props} />;
+    const standing = useSyncExternalStore(role.subscribe, role.standing);
+    if (standing === "following") return <FollowerNotice role={role} />;
+    return (
+      <>
+        {standing === "leading" && <LeaderNotice />}
+        <Editor {...props} />
+      </>
+    );
   };
 }
 

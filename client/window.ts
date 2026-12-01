@@ -55,19 +55,23 @@ export function actingCopy(shared: AlertsWindow, self: WindowPeer): WindowPeer {
   return shared.registry.leader() ?? self;
 }
 
-export function follows(shared: AlertsWindow, self: WindowPeer): boolean {
-  return !leads(shared.registry, self);
+/** "alone" also covers several copies with no rank, because each of them then alerts on its own. */
+export type Standing = "alone" | "leading" | "following";
+
+export function standing(shared: AlertsWindow, self: WindowPeer): Standing {
+  if (!leads(shared.registry, self)) return "following";
+  return shared.registry.leader() === self && shared.registry.peers().length > 1 ? "leading" : "alone";
 }
 
 export interface SettingsRole {
-  follows(): boolean;
+  standing(): Standing;
   subscribe(listener: () => void): () => void;
   openLeaderSettings(): void;
 }
 
 export function settingsRole(shared: AlertsWindow, self: WindowPeer): SettingsRole {
   return {
-    follows: () => follows(shared, self),
+    standing: () => standing(shared, self),
     subscribe: (listener) => shared.registry.subscribe(listener),
     openLeaderSettings: () => actingCopy(shared, self).openSettings(),
   };
