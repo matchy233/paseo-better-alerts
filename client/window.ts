@@ -59,6 +59,31 @@ export function follows(shared: AlertsWindow, self: WindowPeer): boolean {
   return !leads(shared.registry, self);
 }
 
+export interface SettingsRole {
+  follows(): boolean;
+  subscribe(listener: () => void): () => void;
+  openLeaderSettings(): void;
+}
+
+export function settingsRole(shared: AlertsWindow, self: WindowPeer): SettingsRole {
+  return {
+    follows: () => follows(shared, self),
+    subscribe: (listener) => shared.registry.subscribe(listener),
+    openLeaderSettings: () => actingCopy(shared, self).openSettings(),
+  };
+}
+
+export const SETTINGS_FOLLOW_MS = 5000;
+
+/** Runs followLeaderSettings every SETTINGS_FOLLOW_MS, one at a time; returns the stop function. */
+export function followLeader(shared: AlertsWindow, self: WindowPeer): () => void {
+  let following: Promise<unknown> | null = null;
+  const timer = setInterval(() => {
+    following ??= followLeaderSettings(shared, self).finally(() => { following = null; });
+  }, SETTINGS_FOLLOW_MS);
+  return () => clearInterval(timer);
+}
+
 /** Keeps a follower's rules in step, so it alerts the same way if it takes over. */
 export async function followLeaderSettings(shared: AlertsWindow, self: WindowPeer): Promise<boolean> {
   const leader = shared.registry.leader();

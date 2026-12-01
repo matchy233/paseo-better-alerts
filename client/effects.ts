@@ -5,9 +5,9 @@ import {
   claimWindowRpc, electAlertRpc, floatingClicksSubscription, loadSoundRpc, presenceSubscription, reportClientRpc, showFloatingRpc,
 } from "../shared/contracts";
 import { leads } from "../shared/peers";
-import type { AlertsRuntimeDeps } from "../shared/runtime";
+import type { AlertsRuntime, AlertsRuntimeDeps } from "../shared/runtime";
 import type { SettingsStore } from "../shared/settings-sync";
-import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID } from "../shared/settings";
+import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
 import { desktopPlatform, isWindowFocused, markWindowTitle, onWindowUse, showToastCard } from "./web";
 import { composerFor, floatingPeers, isAgentFocused, type AlertsWindow, type WindowPeer } from "./window";
@@ -34,6 +34,19 @@ export function createSettingsStore(client: PluginClientContext): SettingsStore 
         return false;
       }
     },
+  };
+}
+
+/** `current` is read on every call: the runtime is created after the peer, because its deps need the peer. */
+export function createSelfPeer(client: PluginClientContext, current: () => AlertsRuntime | null): WindowPeer {
+  return {
+    rank: () => current()?.rank() ?? null,
+    syncRole: () => current()?.syncRole(),
+    setHosts: (hosts) => current()?.setHosts(hosts),
+    composers: (selector) => client.composers(selector),
+    showFloating: async (request) => current()?.showFloatingHere(request) ?? "helper-failed",
+    settings: createSettingsStore(client),
+    openSettings: () => client.openSettings(SETTINGS_SCREEN_ID),
   };
 }
 

@@ -15,6 +15,7 @@ import type { SoundError } from "../shared/contracts";
 import type { AlertsRuntime, SoundOutcome, TestOutcome } from "../shared/runtime";
 import { RulesSection, type RuleKind } from "./rules-section";
 import { SettingsTabBar, type SettingsTab } from "./settings-tabs";
+import type { SettingsRole } from "./window";
 import {
   ALERT_KINDS,
   AUTO_DISMISS_SECONDS_OPTIONS,
@@ -328,12 +329,6 @@ function TabContent(props: TabProps & { tab: TabId }) {
     case "projects":
       return <RulesTab {...props} kind="project" />;
   }
-}
-
-export interface SettingsRole {
-  follows(): boolean;
-  subscribe(listener: () => void): () => void;
-  openLeaderSettings(): void;
 }
 
 function FollowerNotice({ role }: { role: SettingsRole }) {
