@@ -92,7 +92,7 @@ export const presenceSubscription = defineSubscription({
 
 export const ReportClientInputSchema = z.object({
   clientId: ClientIdSchema,
-  focused: z.boolean(),
+  used: z.boolean(),
   hostIds: z.array(z.string().min(1)),
 });
 export type ReportClientInput = z.infer<typeof ReportClientInputSchema>;

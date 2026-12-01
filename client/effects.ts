@@ -9,7 +9,7 @@ import { sameComposer } from "../shared/routing";
 import type { AlertsRuntimeDeps } from "../shared/runtime";
 import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
-import { desktopPlatform, isWindowFocused, markWindowTitle, onWindowFocus, showToastCard } from "./web";
+import { desktopPlatform, isWindowFocused, markWindowTitle, onWindowUse, showToastCard } from "./web";
 
 export interface MountedState {
   theme: AlertThemeColors | null;
@@ -64,7 +64,7 @@ export function createEffects(client: PluginClientContext) {
     },
     reportClient: (input) => client.rpc(reportClientRpc, input).then(() => {}),
     electAlert: (input) => client.rpc(electAlertRpc, input).then((result) => result.alert),
-    onWindowFocus,
+    onWindowUse,
     desktopPlatform,
     isWindowFocused,
     isAgentFocused: (target: AgentTarget) =>

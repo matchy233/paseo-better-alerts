@@ -42,7 +42,7 @@ export interface AlertsRuntimeDeps {
   openPresence(onAttached: () => void, onClosed: () => void): ClickStream;
   reportClient(input: ReportClientInput): Promise<void>;
   electAlert(input: ElectAlertInput): Promise<boolean>;
-  onWindowFocus(listener: () => void): () => void;
+  onWindowUse(listener: () => void): () => void;
 }
 
 export interface SoundOutcome {
@@ -68,6 +68,7 @@ interface ClickSession {
 }
 
 const SAMPLE_SETTINGS = AlertSettingsSchema.parse({});
+export const USE_REPORT_INTERVAL_MS = 5000;
 
 function presentation(card: AlertCard, theme: AlertThemeColors, settings: AlertSettings) {
   return {
@@ -86,7 +87,9 @@ class Runtime {
   private presence: ClickStream | null = null;
   private onlineHostIds = "";
   private hostStatus = new Map<string, string>();
-  private readonly removeFocusListener: () => void;
+  private readonly removeUseListener: () => void;
+  private useTimer: ReturnType<typeof setTimeout> | null = null;
+  private usedSinceReport = false;
 
   constructor(private readonly deps: AlertsRuntimeDeps) {
     this.observer = createHostObserver({ resolveApi: deps.resolveApi, onAttention: (host, signal) => this.deliver(host, signal) });
@@ -94,7 +97,7 @@ class Runtime {
       this.observer.sync();
       this.openPresence();
     }, 5000);
-    this.removeFocusListener = deps.onWindowFocus(() => this.report());
+    this.removeUseListener = deps.onWindowUse(() => this.onUse());
     this.openPresence();
     void this.prewarm();
   }
@@ -125,10 +128,25 @@ class Runtime {
     return [...this.hostStatus].filter(([, status]) => status === "online").map(([id]) => id);
   }
 
-  private report(): void {
+  private onUse(): void {
+    if (this.disposed) return;
+    if (this.useTimer) {
+      this.usedSinceReport = true;
+      return;
+    }
+    this.report(true);
+    this.useTimer = setTimeout(() => {
+      this.useTimer = null;
+      if (!this.usedSinceReport) return;
+      this.usedSinceReport = false;
+      this.onUse();
+    }, USE_REPORT_INTERVAL_MS);
+  }
+
+  private report(used = false): void {
     if (this.disposed) return;
     void this.deps
-      .reportClient({ clientId: this.deps.clientId, focused: this.deps.isWindowFocused(), hostIds: this.onlineIds() })
+      .reportClient({ clientId: this.deps.clientId, used, hostIds: this.onlineIds() })
       .catch(() => {});
   }
 
@@ -372,7 +390,8 @@ class Runtime {
   dispose(): void {
     this.disposed = true;
     clearInterval(this.timer);
-    this.removeFocusListener();
+    this.removeUseListener();
+    if (this.useTimer) clearTimeout(this.useTimer);
     this.presence?.release();
     this.presence = null;
     this.observer.dispose();

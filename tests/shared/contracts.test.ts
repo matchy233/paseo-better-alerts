@@ -41,8 +41,8 @@ it("defines the election contracts", () => {
   expect(reportClientRpc.name).toBe("alerts.report-client");
   expect(electAlertRpc.name).toBe("alerts.elect");
   expect(presenceSubscription.event.parse({})).toEqual({});
-  expect(reportClientRpc.input.parse({ clientId: "c", focused: false, hostIds: [] })).toEqual({ clientId: "c", focused: false, hostIds: [] });
-  expect(reportClientRpc.input.safeParse({ clientId: "", focused: false, hostIds: [] }).success).toBe(false);
+  expect(reportClientRpc.input.parse({ clientId: "c", used: false, hostIds: [] })).toEqual({ clientId: "c", used: false, hostIds: [] });
+  expect(reportClientRpc.input.safeParse({ clientId: "", used: false, hostIds: [] }).success).toBe(false);
   expect(electAlertRpc.input.safeParse({ clientId: "c", hostId: "" }).success).toBe(false);
   expect(electAlertRpc.input.parse({ clientId: "c", hostId: "h" })).toEqual({ clientId: "c", hostId: "h" });
 });

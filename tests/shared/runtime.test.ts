@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ATTENTION_EVENT, TERMINAL_ATTENTION_EVENT } from "../../shared/attention";
 import type { FloatingFailure } from "../../shared/contracts";
 import type { AttentionApi, AttentionObserver } from "../../shared/observer";
-import { createAlertsRuntime, type AlertsRuntime, type AlertsRuntimeDeps } from "../../shared/runtime";
+import { createAlertsRuntime, USE_REPORT_INTERVAL_MS, type AlertsRuntime, type AlertsRuntimeDeps } from "../../shared/runtime";
 import { AlertSettingsSchema } from "../../shared/settings";
 
 const host = { serverId: "server", label: "Test", status: "online" };
@@ -36,8 +36,8 @@ function fixture() {
   const release = vi.fn();
   const presence: { attached: () => void; closed: () => void }[] = [];
   const presenceRelease = vi.fn();
-  const focusListeners: (() => void)[] = [];
-  const removeFocus = vi.fn();
+  const useListeners: (() => void)[] = [];
+  const removeUse = vi.fn();
   const deps = {
     clientId: "test", resolveApi: vi.fn(() => api),
     readSettings: vi.fn<AlertsRuntimeDeps["readSettings"]>().mockResolvedValue(AlertSettingsSchema.parse({})),
@@ -60,9 +60,9 @@ function fixture() {
     }),
     reportClient: vi.fn<AlertsRuntimeDeps["reportClient"]>().mockResolvedValue(undefined),
     electAlert: vi.fn<AlertsRuntimeDeps["electAlert"]>().mockResolvedValue(true),
-    onWindowFocus: vi.fn<AlertsRuntimeDeps["onWindowFocus"]>((listener) => {
-      focusListeners.push(listener);
-      return removeFocus;
+    onWindowUse: vi.fn<AlertsRuntimeDeps["onWindowUse"]>((listener) => {
+      useListeners.push(listener);
+      return removeUse;
     }),
   } satisfies AlertsRuntimeDeps;
   function start() {
@@ -83,7 +83,7 @@ function fixture() {
     });
     return vi.advanceTimersByTimeAsync(0);
   }
-  return { deps, start, alert, terminalAlert, refresh, callbacks, release, presence, presenceRelease, focusListeners, removeFocus };
+  return { deps, start, alert, terminalAlert, refresh, callbacks, release, presence, presenceRelease, useListeners, removeUse };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -426,14 +426,29 @@ it("opens presence at construction and reports on each presence event", async ()
   runtime.setHosts([host, offline]);
   expect(deps.reportClient).not.toHaveBeenCalled();
   presence[0].attached();
-  expect(deps.reportClient).toHaveBeenLastCalledWith({ clientId: "test", focused: true, hostIds: ["server"] });
-  deps.isWindowFocused.mockReturnValue(false);
-  presence[0].attached();
-  expect(deps.reportClient).toHaveBeenLastCalledWith({ clientId: "test", focused: false, hostIds: ["server"] });
+  expect(deps.reportClient).toHaveBeenLastCalledWith({ clientId: "test", used: false, hostIds: ["server"] });
 });
 
-it("reports when the set of online hosts changes and when the window gets focus", () => {
-  const { deps, start, focusListeners } = fixture();
+it("reports use only when the user acts on the window, at most once per interval", async () => {
+  const { deps, start, useListeners } = fixture();
+  deps.isWindowFocused.mockReturnValue(true);
+  start();
+  expect(deps.reportClient.mock.calls.map(([input]) => input.used)).toEqual([false]);
+  deps.reportClient.mockClear();
+  useListeners[0]();
+  useListeners[0]();
+  useListeners[0]();
+  expect(deps.reportClient.mock.calls).toEqual([[{ clientId: "test", used: true, hostIds: ["server"] }]]);
+  await vi.advanceTimersByTimeAsync(USE_REPORT_INTERVAL_MS);
+  expect(deps.reportClient.mock.calls.map(([input]) => input.used)).toEqual([true, true]);
+  await vi.advanceTimersByTimeAsync(USE_REPORT_INTERVAL_MS * 3);
+  expect(deps.reportClient).toHaveBeenCalledTimes(2);
+  useListeners[0]();
+  expect(deps.reportClient).toHaveBeenCalledTimes(3);
+});
+
+it("reports when the set of online hosts changes and when the window is used", () => {
+  const { deps, start, useListeners } = fixture();
   const runtime = start();
   deps.reportClient.mockClear();
   runtime.setHosts([host]);
@@ -442,7 +457,7 @@ it("reports when the set of online hosts changes and when the window gets focus"
   runtime.setHosts([host, { ...offline, status: "online" }]);
   expect(deps.reportClient).toHaveBeenCalledTimes(1);
   expect(deps.reportClient.mock.calls[0][0].hostIds).toEqual(["server", "off"]);
-  focusListeners[0]();
+  useListeners[0]();
   expect(deps.reportClient).toHaveBeenCalledTimes(2);
 });
 
@@ -508,15 +523,26 @@ it.each(["closed", "throws", "rejects"])("opens a new presence stream on the nex
   expect(deps.openPresence).toHaveBeenCalledTimes(2);
 });
 
-it("releases presence and the focus listener on dispose and then does nothing", async () => {
-  const { deps, start, presence, presenceRelease, removeFocus, focusListeners } = fixture();
+it("drops a pending use report on dispose", async () => {
+  const { deps, start, useListeners } = fixture();
+  const runtime = start();
+  useListeners[0]();
+  useListeners[0]();
+  deps.reportClient.mockClear();
+  runtime.dispose();
+  await vi.advanceTimersByTimeAsync(USE_REPORT_INTERVAL_MS * 2);
+  expect(deps.reportClient).not.toHaveBeenCalled();
+});
+
+it("releases presence and the use listener on dispose and then does nothing", async () => {
+  const { deps, start, presence, presenceRelease, removeUse, useListeners } = fixture();
   const runtime = start();
   runtime.dispose();
   expect(presenceRelease).toHaveBeenCalledOnce();
-  expect(removeFocus).toHaveBeenCalledOnce();
+  expect(removeUse).toHaveBeenCalledOnce();
   deps.reportClient.mockClear();
   presence[0].attached();
-  focusListeners[0]();
+  useListeners[0]();
   await vi.advanceTimersByTimeAsync(10000);
   expect(deps.reportClient).not.toHaveBeenCalled();
   expect(deps.openPresence).toHaveBeenCalledOnce();

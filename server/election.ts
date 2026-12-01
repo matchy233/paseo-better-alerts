@@ -2,7 +2,7 @@ import type { ElectAlertInput, ReportClientInput } from "../shared/contracts";
 
 interface Entry {
   joined: number;
-  focusedAt: number;
+  usedAt: number;
   hostIds: Set<string>;
 }
 
@@ -21,7 +21,7 @@ function pickWinner(clients: ReadonlyMap<string, Entry>, hostId: string): string
 }
 
 function outranks(entry: Entry, best: Entry): boolean {
-  if (entry.focusedAt !== best.focusedAt) return entry.focusedAt > best.focusedAt;
+  if (entry.usedAt !== best.usedAt) return entry.usedAt > best.usedAt;
   return entry.joined < best.joined;
 }
 
@@ -31,17 +31,17 @@ export function createElection(): Election {
   return {
     attach(clientId, signal) {
       if (signal.aborted) return;
-      const entry: Entry = { joined: ++counter, focusedAt: 0, hostIds: new Set() };
+      const entry: Entry = { joined: ++counter, usedAt: 0, hostIds: new Set() };
       clients.set(clientId, entry);
       signal.addEventListener("abort", () => {
         if (clients.get(clientId) === entry) clients.delete(clientId);
       }, { once: true });
     },
-    report({ clientId, focused, hostIds }) {
+    report({ clientId, used, hostIds }) {
       const entry = clients.get(clientId);
       if (!entry) return;
       entry.hostIds = new Set(hostIds);
-      if (focused) entry.focusedAt = ++counter;
+      if (used) entry.usedAt = ++counter;
     },
     elect({ clientId, hostId }) {
       const winner = pickWinner(clients, hostId);

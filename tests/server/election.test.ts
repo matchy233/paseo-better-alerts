@@ -9,7 +9,7 @@ function setup() {
     controllers.set(id, controller);
     election.attach(id, controller.signal);
   };
-  const report = (id: string, focused = false, hostIds = ["h"]) => election.report({ clientId: id, focused, hostIds });
+  const report = (id: string, used = false, hostIds = ["h"]) => election.report({ clientId: id, used, hostIds });
   const chosen = (...ids: string[]) => ids.filter((id) => election.elect({ clientId: id, hostId: "h" }));
   return { election, controllers, attach, report, chosen };
 }
@@ -22,7 +22,7 @@ describe("election", () => {
     expect(chosen("a")).toEqual(["a"]);
   });
 
-  it("chooses the longest connected when none was focused", () => {
+  it("chooses the longest connected when none was used", () => {
     const { attach, report, chosen } = setup();
     attach("a");
     attach("b");
@@ -31,7 +31,7 @@ describe("election", () => {
     expect(chosen("b", "a")).toEqual(["a"]);
   });
 
-  it("follows focus and ignores unfocused reports", () => {
+  it("follows use and ignores reports without use", () => {
     const { attach, report, chosen } = setup();
     attach("a");
     attach("b");
@@ -110,7 +110,7 @@ describe("election", () => {
     expect(election.elect({ clientId: "z", hostId: "h" })).toBe(false);
   });
 
-  it("starts a re-attached client with no hosts and no focus", () => {
+  it("starts a re-attached client with no hosts and no use", () => {
     const { attach, report, chosen } = setup();
     attach("a");
     attach("b");
@@ -127,7 +127,7 @@ describe("election", () => {
     const controller = new AbortController();
     controller.abort();
     election.attach("a", controller.signal);
-    election.report({ clientId: "a", focused: true, hostIds: ["h"] });
+    election.report({ clientId: "a", used: true, hostIds: ["h"] });
     expect(election.elect({ clientId: "a", hostId: "h" })).toBe(true);
     expect(election.elect({ clientId: "b", hostId: "h" })).toBe(true);
   });
@@ -142,7 +142,7 @@ describe("election handlers", () => {
     expect(handlers.presence({ clientId: "a" }, { push, signal })).toBeUndefined();
     handlers.presence({ clientId: "a" }, { push, signal });
     expect(push.mock.calls).toEqual([[{}], [{}]]);
-    expect(handlers.report({ clientId: "a", focused: true, hostIds: ["h"] })).toEqual({});
+    expect(handlers.report({ clientId: "a", used: true, hostIds: ["h"] })).toEqual({});
     expect(handlers.elect({ clientId: "a", hostId: "h" })).toEqual({ alert: true });
     expect(handlers.elect({ clientId: "b", hostId: "h" })).toEqual({ alert: false });
   });

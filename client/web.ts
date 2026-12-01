@@ -9,8 +9,8 @@ interface DomEvent {
 }
 type Listener = (event: DomEvent) => void;
 interface DomEventTarget {
-  addEventListener(type: string, listener: Listener): void;
-  removeEventListener(type: string, listener: Listener): void;
+  addEventListener(type: string, listener: Listener, capture?: boolean): void;
+  removeEventListener(type: string, listener: Listener, capture?: boolean): void;
 }
 interface DomAnimation {
   onfinish: (() => void) | null;
@@ -55,14 +55,16 @@ export function isWindowFocused(): boolean {
   return document.visibilityState === "visible" && document.hasFocus();
 }
 
-export function onWindowFocus(listener: () => void): () => void {
+const USE_EVENTS = ["focus", "pointerdown", "keydown"];
+
+export function onWindowUse(listener: () => void): () => void {
   const notify = () => {
     if (isWindowFocused()) listener();
   };
-  window.addEventListener("focus", notify);
+  for (const type of USE_EVENTS) window.addEventListener(type, notify, true);
   document.addEventListener("visibilitychange", notify);
   return () => {
-    window.removeEventListener("focus", notify);
+    for (const type of USE_EVENTS) window.removeEventListener(type, notify, true);
     document.removeEventListener("visibilitychange", notify);
   };
 }
