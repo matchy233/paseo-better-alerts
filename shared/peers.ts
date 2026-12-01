@@ -10,17 +10,12 @@ export interface PeerRegistry<P extends Peer> {
   subscribe(listener: () => void): () => void;
 }
 
-function lowestRank<P extends Peer>(peers: readonly P[]): P | null {
-  let leader: P | null = null;
-  let best: string | null = null;
-  for (const peer of peers) {
-    const rank = peer.rank();
-    if (rank !== null && (best === null || rank < best)) {
-      leader = peer;
-      best = rank;
-    }
-  }
-  return leader;
+export function byRank<P extends Peer>(peers: readonly P[]): P[] {
+  return peers
+    .map((peer) => ({ peer, rank: peer.rank() }))
+    .filter((entry): entry is { peer: P; rank: string } => entry.rank !== null)
+    .sort((left, right) => (left.rank < right.rank ? -1 : left.rank > right.rank ? 1 : 0))
+    .map((entry) => entry.peer);
 }
 
 export function createPeerRegistry<P extends Peer>(): PeerRegistry<P> {
@@ -44,7 +39,7 @@ export function createPeerRegistry<P extends Peer>(): PeerRegistry<P> {
       };
     },
     peers: () => joined,
-    leader: () => lowestRank(joined),
+    leader: () => byRank(joined)[0] ?? null,
     changed,
     subscribe(listener) {
       listeners.add(listener);

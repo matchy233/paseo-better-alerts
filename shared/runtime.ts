@@ -19,6 +19,12 @@ export interface ToastCardRequest {
   onPress(): void;
 }
 
+export type FloatingRequest = Omit<ShowFloatingInput, "clientId">;
+
+export interface FloatingSurface {
+  showFloating(request: FloatingRequest): Promise<FloatingFailure | null>;
+}
+
 export interface ClickStream {
   ready: Promise<void>;
   release(): void;
@@ -45,6 +51,8 @@ export interface AlertsRuntimeDeps {
   onWindowUse(listener: () => void): () => void;
   isLeader(): boolean;
   rankChanged(): void;
+  /** The window's other copies, best first; each shows cards through its own daemon. */
+  floatingPeers(): readonly FloatingSurface[];
 }
 
 export interface SoundOutcome {
@@ -61,6 +69,7 @@ export interface AlertsRuntime {
   /** The daemon key while presence is attached; the window's copies elect the lowest as leader. */
   rank(): string | null;
   syncRole(): void;
+  showFloatingHere(request: FloatingRequest): Promise<FloatingFailure | null>;
   testSound(kind: AlertKind, soundPath: string): Promise<SoundOutcome>;
   testToast(): Promise<TestOutcome>;
   testFloating(): Promise<TestOutcome>;
@@ -75,7 +84,12 @@ interface ClickSession {
 const SAMPLE_SETTINGS = AlertSettingsSchema.parse({});
 export const USE_REPORT_INTERVAL_MS = 5000;
 
-function presentation(card: AlertCard, theme: AlertThemeColors, settings: AlertSettings) {
+// A daemon on another machine answers no-window, so any other failure says more about why no card showed.
+function mostUseful(failures: readonly FloatingFailure[]): FloatingFailure {
+  return failures.find((failure) => failure !== "no-window") ?? "no-window";
+}
+
+function presentation(card: AlertCard, theme: AlertThemeColors, settings: AlertSettings): FloatingRequest {
   return {
     card, theme: floatingThemeFor(card.kind, theme), corner: settings.floatingCorner,
     durationMs: settings.autoDismissSeconds * 1000, maxCards: settings.maxStackedCards,
@@ -97,6 +111,8 @@ class Runtime {
   private readonly removeUseListener: () => void;
   private useTimer: ReturnType<typeof setTimeout> | null = null;
   private usedSinceReport = false;
+  private readonly ownSurface: FloatingSurface = { showFloating: (request) => this.showFloatingHere(request) };
+  private lastSurface: FloatingSurface | null = null;
 
   constructor(private readonly deps: AlertsRuntimeDeps) {
     this.observer = createHostObserver({ resolveApi: deps.resolveApi, onAttention: (host, signal) => this.deliver(host, signal) });
@@ -242,7 +258,7 @@ class Runtime {
     if (reason === "no-click-stream") this.releaseStream();
   }
 
-  private async showFloating(request: Omit<ShowFloatingInput, "clientId">): Promise<FloatingFailure | null> {
+  async showFloatingHere(request: FloatingRequest): Promise<FloatingFailure | null> {
     const failure = await this.prepareFloating();
     if (this.disposed) return "helper-failed";
     if (failure) return failure;
@@ -258,6 +274,26 @@ class Runtime {
     } catch {
       return "helper-failed";
     }
+  }
+
+  private surfaces(): FloatingSurface[] {
+    const all = [this.ownSurface, ...this.deps.floatingPeers()];
+    const last = this.lastSurface;
+    return last && all.includes(last) ? [last, ...all.filter((surface) => surface !== last)] : all;
+  }
+
+  private async showFloating(request: FloatingRequest): Promise<FloatingFailure | null> {
+    const failures: FloatingFailure[] = [];
+    for (const surface of this.surfaces()) {
+      const failure = await surface.showFloating(request).catch((): FloatingFailure => "helper-failed");
+      if (this.disposed) return "helper-failed";
+      if (failure === null) {
+        this.lastSurface = surface;
+        return null;
+      }
+      failures.push(failure);
+    }
+    return mostUseful(failures);
   }
 
   private showToast(request: Omit<ToastCardRequest, "onPress">): boolean {
@@ -439,6 +475,7 @@ export function createAlertsRuntime(deps: AlertsRuntimeDeps): AlertsRuntime {
     setHosts: runtime.setHosts.bind(runtime),
     rank: runtime.rank.bind(runtime),
     syncRole: runtime.syncRole.bind(runtime),
+    showFloatingHere: runtime.showFloatingHere.bind(runtime),
     testSound: runtime.testSound.bind(runtime),
     testToast: runtime.testToast.bind(runtime),
     testFloating: runtime.testFloating.bind(runtime),

@@ -9,7 +9,7 @@ import type { AlertsRuntimeDeps } from "../shared/runtime";
 import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
 import { desktopPlatform, isWindowFocused, markWindowTitle, onWindowUse, showToastCard } from "./web";
-import { composerFor, isAgentFocused, type AlertsWindow, type WindowPeer } from "./window";
+import { composerFor, floatingPeers, isAgentFocused, type AlertsWindow, type WindowPeer } from "./window";
 
 const randomId = (prefix: string) =>
   `${prefix}${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
@@ -82,6 +82,7 @@ export function createEffects(client: PluginClientContext, shared: AlertsWindow,
     },
     isLeader: () => leads(shared.registry, self),
     rankChanged: () => shared.registry.changed(),
+    floatingPeers: () => floatingPeers(shared, self),
   };
 
   return { deps, pendingJump };

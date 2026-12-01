@@ -17,6 +17,7 @@ export function contributeAlerts(client: PluginClientContext): () => void {
     syncRole: () => runtime?.syncRole(),
     setHosts: (hosts) => runtime?.setHosts(hosts),
     composers: (selector) => client.composers(selector),
+    showFloating: async (request) => runtime?.showFloatingHere(request) ?? "helper-failed",
   };
   const { deps, pendingJump } = createEffects(client, shared, self);
   const created = createAlertsRuntime(deps);

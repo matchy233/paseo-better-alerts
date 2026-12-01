@@ -66,6 +66,7 @@ function fixture() {
     }),
     isLeader: vi.fn(() => true),
     rankChanged: vi.fn(),
+    floatingPeers: vi.fn(() => []),
   } satisfies AlertsRuntimeDeps;
   function start() {
     const runtime = createAlertsRuntime(deps);

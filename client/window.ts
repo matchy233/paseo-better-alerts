@@ -2,11 +2,12 @@ import type { PluginComposer, PluginComposerSelector } from "@getpaseo/plugin/cl
 import type { ToastApi } from "@getpaseo/plugin/client/ui";
 import type { AlertThemeColors } from "../shared/alerts";
 import type { HostSummary } from "../shared/observer";
-import { createPeerRegistry, type Peer, type PeerRegistry } from "../shared/peers";
+import { byRank, createPeerRegistry, type Peer, type PeerRegistry } from "../shared/peers";
 import { sameComposer } from "../shared/routing";
+import type { FloatingSurface } from "../shared/runtime";
 
 /** Shared by every copy in the window, including other builds: change the shape only with a new WINDOW_KEY. */
-export interface WindowPeer extends Peer {
+export interface WindowPeer extends Peer, FloatingSurface {
   syncRole(): void;
   setHosts(hosts: readonly HostSummary[]): void;
   composers(selector: PluginComposerSelector): readonly PluginComposer[];
@@ -41,6 +42,10 @@ export function joinWindow(shared: AlertsWindow, peer: WindowPeer): () => void {
 export function publishHosts(shared: AlertsWindow, hosts: readonly HostSummary[]): void {
   shared.hosts = hosts;
   for (const peer of shared.registry.peers()) peer.setHosts(hosts);
+}
+
+export function floatingPeers(shared: AlertsWindow, self: WindowPeer): WindowPeer[] {
+  return byRank(shared.registry.peers()).filter((peer) => peer !== self);
 }
 
 export function composerFor(shared: AlertsWindow, agentId: string): PluginComposer | undefined {
