@@ -36,15 +36,26 @@ declare const document: DomEventTarget & {
   title: string;
   visibilityState: string;
   body: DomElement;
+  documentElement?: DomElement;
   hasFocus(): boolean;
   createElement(tag: string): DomElement;
 };
 declare const window: DomEventTarget & {
   paseoDesktop?: { platform?: string };
   matchMedia(query: string): { matches: boolean };
+  getComputedStyle?(element: DomElement): { fontFamily?: string };
 };
 
 const isWeb = () => Platform.OS === "web";
+
+function computedFont(node: DomElement | undefined): string {
+  return node ? (window.getComputedStyle?.(node).fontFamily ?? "").trim() : "";
+}
+
+export function hostFontFamily(): string {
+  if (!isWeb()) return "";
+  return computedFont(document.body) || computedFont(document.documentElement);
+}
 
 export function desktopPlatform(): string | null {
   if (!isWeb()) return null;
@@ -80,7 +91,7 @@ export function markWindowTitle(token: CaptureToken): () => void {
   };
 }
 
-const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const FALLBACK_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const ENTER_MS = 180;
 const EXIT_MS = 150;
 
@@ -139,6 +150,7 @@ function mountContainer(corner: ToastCardRequest["corner"]): DomElement {
 
 function buildCard(request: ToastCardRequest, theme: FloatingTheme) {
   const { card } = request;
+  const fontFamily = request.fontFamily ? `${request.fontFamily}, ${FALLBACK_FONT}` : FALLBACK_FONT;
   const root = element("div", {
     position: "relative",
     display: "flex",
@@ -149,7 +161,7 @@ function buildCard(request: ToastCardRequest, theme: FloatingTheme) {
     background: theme.surface,
     color: theme.foreground,
     boxShadow: `0 8px 24px ${mix(theme.foreground, 14)}, 0 1px 3px ${mix(theme.foreground, 10)}`,
-    fontFamily: FONT,
+    fontFamily,
     overflow: "hidden",
     cursor: card.target ? "pointer" : "default",
     pointerEvents: "auto",
@@ -241,7 +253,7 @@ function buildCard(request: ToastCardRequest, theme: FloatingTheme) {
       borderRadius: "6px",
       background: "transparent",
       color: theme.foregroundMuted,
-      fontFamily: FONT,
+      fontFamily: "inherit",
       fontSize: "16px",
       lineHeight: "1",
       cursor: "pointer",

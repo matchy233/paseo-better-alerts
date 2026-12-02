@@ -10,6 +10,7 @@ const input: ShowFloatingInput = {
   card: { id: "same", kind: "error", badge: "Error", title: "Failed", body: "", hostLabel: "", target: { type: "agent", hostId: hostId("host"), agentId: agentId("agent"), workspaceId: null } },
   theme: { surface: "#222222", border: "#333333", foreground: "#eeeeee", foregroundMuted: "#aaaaaa", accent: "#aa5555" },
   corner: "bottom-right",
+  fontFamily: '"Inter", "Segoe UI", sans-serif',
   durationMs: 6000,
   maxCards: 4,
 };
@@ -71,7 +72,7 @@ it("shows with the claimed handle and isolates routes for clients sharing a card
   expect(await handlers.show(input)).toEqual({ ok: true });
   expect(await handlers.show({ ...input, clientId: clientId("second") })).toEqual({ ok: true });
   const [a, b] = driver.show.mock.calls.map(([card]) => card);
-  expect(a).toMatchObject({ activate: "123", colors: { surface: "#FF222222" } });
+  expect(a).toMatchObject({ activate: "123", colors: { surface: "#FF222222" }, fontFamily: "Inter, Segoe UI" });
   expect(b.activate).toBe("789");
   expect(a.key).not.toBe(b.key);
   events.emit("click", b.key);

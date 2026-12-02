@@ -35,6 +35,7 @@ export const AlertSettingsSchema = z.object({
   muted: z.boolean().default(false),
   floatingEnabled: z.boolean().default(true),
   floatingCorner: FloatingCornerSchema.default("bottom-right"),
+  fontFamily: z.string().default(""),
   autoDismissSeconds: z.literal(AUTO_DISMISS_SECONDS_OPTIONS).default(6),
   maxStackedCards: z.literal(MAX_STACKED_CARDS_OPTIONS).default(4),
   suppressWhenAgentFocused: z.boolean().default(true),

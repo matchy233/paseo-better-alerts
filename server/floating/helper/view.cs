@@ -1,15 +1,18 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace BetterAlerts
 {
@@ -206,7 +209,8 @@ namespace BetterAlerts
             window.Focusable = false;
             window.WindowStartupLocation = WindowStartupLocation.Manual;
             window.Opacity = 0;
-            window.FontFamily = new FontFamily("Segoe UI");
+            window.Language = ResolveLanguage();
+            window.FontFamily = ResolveFontFamily(spec.FontFamily);
             TextOptions.SetTextFormattingMode(window, TextFormattingMode.Display);
             window.SourceInitialized += delegate { Native.MakeNoActivate(window); };
             window.ContentRendered += delegate { events.Shown(card.Key); };
@@ -367,6 +371,59 @@ namespace BetterAlerts
             SolidColorBrush brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(argb));
             brush.Freeze();
             return brush;
+        }
+
+        private static FontFamily ResolveFontFamily(string custom)
+        {
+            FontFamily fallback = SystemFonts.MessageFontFamily;
+            if (string.IsNullOrWhiteSpace(custom))
+            {
+                return fallback;
+            }
+            try
+            {
+                return new FontFamily(custom + ", " + fallback.Source);
+            }
+            catch
+            {
+                return fallback;
+            }
+        }
+
+        private static bool IsCjkLanguage(string tag)
+        {
+            return tag.StartsWith("zh", StringComparison.OrdinalIgnoreCase)
+                || tag.StartsWith("ja", StringComparison.OrdinalIgnoreCase)
+                || tag.StartsWith("ko", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static XmlLanguage ResolveLanguage()
+        {
+            string ui = CultureInfo.CurrentUICulture.IetfLanguageTag;
+            if (!IsCjkLanguage(ui))
+            {
+                try
+                {
+                    using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Control Panel\International\User Profile"))
+                    {
+                        string[] languages = key == null ? null : key.GetValue("Languages") as string[];
+                        if (languages != null)
+                        {
+                            foreach (string tag in languages)
+                            {
+                                if (!string.IsNullOrEmpty(tag) && IsCjkLanguage(tag))
+                                {
+                                    return XmlLanguage.GetLanguage(tag);
+                                }
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+            return XmlLanguage.GetLanguage(ui);
         }
 
         private sealed class Card

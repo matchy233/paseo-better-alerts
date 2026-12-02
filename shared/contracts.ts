@@ -32,6 +32,7 @@ export const ShowFloatingInputSchema = z.object({
   card: AlertCardSchema,
   theme: FloatingThemeSchema,
   corner: FloatingCornerSchema,
+  fontFamily: z.string().default(""),
   durationMs: z.number().int().min(1000).max(60000),
   maxCards: z.number().int().min(1).max(6),
 });

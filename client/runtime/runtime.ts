@@ -43,9 +43,10 @@ function mostUseful(failures: readonly FloatingFailure[]): FloatingFailure {
   return failures.find((failure) => failure !== "no-window") ?? "no-window";
 }
 
-function presentation(card: AlertCard, theme: AlertThemeColors, settings: AlertSettings): FloatingRequest {
+function presentation(card: AlertCard, theme: AlertThemeColors, settings: AlertSettings, hostFont: string): FloatingRequest {
+  const fontFamily = [settings.fontFamily.trim(), hostFont.trim()].filter(Boolean).join(", ");
   return {
-    card, theme: floatingThemeFor(card.kind, theme), corner: settings.floatingCorner,
+    card, theme: floatingThemeFor(card.kind, theme), corner: settings.floatingCorner, fontFamily,
     durationMs: settings.autoDismissSeconds * 1000, maxCards: settings.maxStackedCards,
   };
 }
@@ -221,7 +222,7 @@ class Runtime {
     const theme = this.deps.theme();
     if (!theme || surface === "none") return;
     const card = this.describe({ host, signal, agent });
-    const request = presentation(card, theme, settings);
+    const request = presentation(card, theme, settings, this.deps.hostFontFamily());
     if (surface === "floating" && await this.showFloating(request) === null) return;
     this.showToast(request);
   }
@@ -258,7 +259,7 @@ class Runtime {
     if (!theme) return { ok: false, reason: "no-theme" };
     const settings = await this.sampleSettings();
     if (this.lifetime.signal.aborted) return { ok: false, reason: "no-toast-surface" };
-    const request = presentation(sampleCard("completion", ++this.sequence), theme, settings);
+    const request = presentation(sampleCard("completion", ++this.sequence), theme, settings, this.deps.hostFontFamily());
     return this.showToast(request) ? { ok: true } : { ok: false, reason: "no-toast-surface" };
   }
 
@@ -268,7 +269,9 @@ class Runtime {
     if (!theme) return { ok: false, reason: "no-theme" };
     const settings = await this.sampleSettings();
     if (this.lifetime.signal.aborted) return { ok: false, reason: "helper-failed" };
-    const reason = await this.showFloating(presentation(sampleCard("completion", ++this.sequence), theme, settings));
+    const reason = await this.showFloating(
+      presentation(sampleCard("completion", ++this.sequence), theme, settings, this.deps.hostFontFamily()),
+    );
     return reason ? { ok: false, reason } : { ok: true };
   }
 

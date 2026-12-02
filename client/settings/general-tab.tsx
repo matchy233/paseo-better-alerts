@@ -1,4 +1,14 @@
-import { SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import {
+  SettingsAction,
+  SettingsCard,
+  SettingsInput,
+  SettingsRow,
+  SettingsSection,
+  SettingsSelect,
+  SettingsSwitch,
+  type SettingsInputHandle,
+} from "@getpaseo/plugin/client/ui";
+import { useRef } from "react";
 import {
   AUTO_DISMISS_SECONDS_OPTIONS, MAX_STACKED_CARDS_OPTIONS, type AlertMode, type FloatingCorner,
 } from "../../shared/settings";
@@ -26,6 +36,7 @@ const PASEO_NOTIFICATIONS_TIP =
 
 export function GeneralTab(props: TabProps) {
   const { values, update, errorFor, runtime } = props;
+  const fontInput = useRef<SettingsInputHandle>(null);
   const seconds = (value: string) => AUTO_DISMISS_SECONDS_OPTIONS.find((option) => String(option) === value);
   const count = (value: string) => MAX_STACKED_CARDS_OPTIONS.find((option) => String(option) === value);
   return (
@@ -100,6 +111,21 @@ export function GeneralTab(props: TabProps) {
               const maxStackedCards = count(value);
               if (maxStackedCards) update("maxStackedCards", { maxStackedCards });
             }}
+          />
+          <SettingsInput
+            key={values.fontFamily}
+            ref={fontInput}
+            label="Font"
+            hint="Font name or comma-separated list for alert cards. Leave empty to follow Paseo."
+            placeholder="Follow Paseo"
+            initialValue={values.fontFamily}
+            onChangeText={() => {}}
+          />
+          <SettingsAction
+            label="Use this font"
+            error={errorFor("fontFamily")}
+            actionLabel="Save"
+            onPress={() => update("fontFamily", { fontFamily: fontInput.current?.getText().trim() ?? values.fontFamily })}
           />
         </SettingsCard>
       </SettingsSection>

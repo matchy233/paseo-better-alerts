@@ -14,7 +14,7 @@ namespace BetterAlerts
 {
     public sealed class CardSpec
     {
-        public string Key, Glyph, Badge, Title, Body, HostLabel;
+        public string Key, Glyph, Badge, Title, Body, HostLabel, FontFamily;
         public string Surface, Border, Foreground, ForegroundMuted, Accent;
         public string Corner;
         public int DurationMs;
@@ -128,6 +128,8 @@ namespace BetterAlerts
             try
             {
                 Dictionary<string, object> colors = (Dictionary<string, object>)command["colors"];
+                object fontValue;
+                string fontFamily = command.TryGetValue("fontFamily", out fontValue) ? fontValue as string : null;
                 CardSpec spec = new CardSpec {
                     Key = key,
                     Glyph = (string)command["glyph"],
@@ -135,6 +137,7 @@ namespace BetterAlerts
                     Title = (string)command["title"],
                     Body = (string)command["body"],
                     HostLabel = (string)command["hostLabel"],
+                    FontFamily = fontFamily ?? "",
                     Surface = (string)colors["surface"],
                     Border = (string)colors["border"],
                     Foreground = (string)colors["foreground"],

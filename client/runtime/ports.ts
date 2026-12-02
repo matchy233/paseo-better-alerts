@@ -10,6 +10,7 @@ export interface ToastCardRequest {
   card: AlertCard;
   theme: FloatingTheme;
   corner: FloatingCorner;
+  fontFamily: string;
   durationMs: number;
   maxCards: number;
   onPress(): void;
@@ -46,6 +47,7 @@ export interface SoundPort {
 }
 export interface SurfacePort {
   theme(): AlertThemeColors | null;
+  hostFontFamily(): string;
   showToast(request: ToastCardRequest): boolean;
   isAgentFocused(target: AgentTarget): boolean;
   desktopPlatform(): string | null;

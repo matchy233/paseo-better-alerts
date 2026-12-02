@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { createLineDecoder, encodeCommand, toWpfColor } from "../../server/floating/protocol";
+import { createLineDecoder, encodeCommand, toWpfColor, toWpfFontFamily } from "../../server/floating/protocol";
 import { captureToken } from "../ids";
 
 it("frames a command with embedded newlines and Unicode", () => {
@@ -23,4 +23,14 @@ it("converts six-digit CSS colors to opaque WPF colors", () => {
   for (const invalid of ["abc123", "#abc", "#abcdefgh", "#11xx11", "#abcdef\n", "rgba(0,0,0,1)"]) {
     expect(toWpfColor(invalid)).toBeNull();
   }
+});
+
+it("sanitizes CSS font lists into WPF family names", () => {
+  expect(toWpfFontFamily("")).toBe("");
+  expect(toWpfFontFamily("system-ui, -apple-system, BlinkMacSystemFont, sans-serif")).toBe("");
+  expect(toWpfFontFamily('"Inter", -apple-system, "Segoe UI", \'Microsoft YaHei UI\', sans-serif')).toBe(
+    "Inter, Segoe UI, Microsoft YaHei UI",
+  );
+  expect(toWpfFontFamily('Segoe UI, "Segoe UI", segoe ui, Sarasa UI SC')).toBe("Segoe UI, Sarasa UI SC");
+  expect(toWpfFontFamily('bad#uri, "unterminated, \'unterminated, bad\nline, Noto Sans SC')).toBe("Noto Sans SC");
 });

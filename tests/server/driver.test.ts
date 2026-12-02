@@ -11,7 +11,7 @@ import { captureToken, windowHandle } from "../ids";
 const card: HelperCard = {
   key: "a", activate: windowHandle("1"), glyph: "?", badge: "", title: "", body: "", hostLabel: "",
   colors: { surface: "", border: "", foreground: "", foregroundMuted: "", accent: "" },
-  corner: "bottom-right", durationMs: 6000, maxCards: 4,
+  corner: "bottom-right", fontFamily: "", durationMs: 6000, maxCards: 4,
 };
 
 function fixture(exitOnKill = true) {

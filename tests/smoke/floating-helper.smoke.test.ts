@@ -11,7 +11,7 @@ import { captureToken, windowHandle } from "../ids";
 const colors = { surface: "#FF222222", border: "#FF333333", foreground: "#FFEEEEEE", foregroundMuted: "#FFAAAAAA", accent: "#FF44CC66" };
 const card: HelperCard = {
   key: "test", activate: windowHandle("0"), glyph: "✓", badge: "Completed", title: "窗口 ✓", body: "Helper smoke",
-  hostLabel: "Test", colors, corner: "bottom-right", durationMs: 60000, maxCards: 4,
+  hostLabel: "Test", colors, corner: "bottom-right", fontFamily: "", durationMs: 60000, maxCards: 4,
 };
 
 function powershell(script: string): ChildProcessWithoutNullStreams {
@@ -83,7 +83,7 @@ describe.runIf(process.platform === "win32" && process.env.BETTER_ALERTS_SMOKE =
       const dismissed = new Promise<string>((resolve) => driver.onDismiss(resolve));
       driver.dismiss(card.key);
       expect(await dismissed).toBe(card.key);
-      expect(await driver.show({ ...card, key: "second", activate: capture.hwnd })).toBe(true);
+      expect(await driver.show({ ...card, key: "second", fontFamily: "Segoe UI, Microsoft YaHei UI", activate: capture.hwnd })).toBe(true);
       expect(children).toHaveLength(1);
     } finally {
       await driver.dispose();
