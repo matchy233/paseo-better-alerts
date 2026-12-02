@@ -65,32 +65,4 @@ export function toWpfColor(css: string): string | null {
   return css.length === 7 && /^#[0-9a-f]{6}$/i.test(css) ? "#FF" + css.slice(1) : null;
 }
 
-const CSS_GENERIC_FONTS = new Set([
-  "system-ui", "-apple-system", "blinkmacsystemfont",
-  "ui-sans-serif", "ui-serif", "ui-monospace", "ui-rounded",
-  "sans-serif", "serif", "monospace", "cursive", "fantasy",
-  "emoji", "math", "fangsong", "inherit", "initial", "unset",
-]);
-
-function cleanFontEntry(raw: string): string | null {
-  let name = raw.trim();
-  if ((name.startsWith('"') && name.endsWith('"')) || (name.startsWith("'") && name.endsWith("'"))) {
-    name = name.slice(1, -1).trim();
-  }
-  if (!name || /["'#\u0000-\u001f\u007f]/.test(name)) return null;
-  return CSS_GENERIC_FONTS.has(name.toLowerCase()) ? null : name;
-}
-
-export function toWpfFontFamily(css: string): string {
-  const seen = new Set<string>();
-  const names: string[] = [];
-  for (const part of css.split(",")) {
-    const name = cleanFontEntry(part);
-    if (!name) continue;
-    const key = name.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    names.push(name);
-  }
-  return names.join(", ");
-}
+export { toWpfFontFamily } from "../../shared/font";

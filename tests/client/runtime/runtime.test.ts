@@ -53,7 +53,7 @@ function fixture() {
     desktopPlatform: vi.fn<AlertsRuntimeDeps["desktopPlatform"]>().mockReturnValue(null),
     isWindowFocused: vi.fn(() => false), isAgentFocused: vi.fn(() => false),
     theme: vi.fn<AlertsRuntimeDeps["theme"]>().mockReturnValue(theme),
-    hostFontFamily: vi.fn<AlertsRuntimeDeps["hostFontFamily"]>().mockReturnValue(""),
+    hostFontFamily: vi.fn<AlertsRuntimeDeps["hostFontFamily"]>().mockReturnValue(null),
     showToast: vi.fn<AlertsRuntimeDeps["showToast"]>().mockReturnValue(true),
     openTarget: vi.fn(),
     openPresence: vi.fn<AlertsRuntimeDeps["openPresence"]>((attached, closed) => {
@@ -562,8 +562,18 @@ it("prefers custom fontFamily and falls back to the host font on toast and float
   expect(deps.showToast).toHaveBeenLastCalledWith(expect.objectContaining({ fontFamily: '"Inter", sans-serif' }));
   deps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ fontFamily: "  Sarasa UI SC  " }));
   await runtime.testFloating();
-  expect(deps.showFloating).toHaveBeenLastCalledWith(expect.objectContaining({ fontFamily: 'Sarasa UI SC, "Inter", sans-serif' }));
-  deps.hostFontFamily.mockReturnValue("");
+  expect(deps.showFloating).toHaveBeenLastCalledWith(expect.objectContaining({ fontFamily: '"Sarasa UI SC", "Inter", sans-serif' }));
+  deps.hostFontFamily.mockReturnValue(null);
   await runtime.testToast();
-  expect(deps.showToast).toHaveBeenLastCalledWith(expect.objectContaining({ fontFamily: "Sarasa UI SC" }));
+  expect(deps.showToast).toHaveBeenLastCalledWith(expect.objectContaining({ fontFamily: '"Sarasa UI SC"' }));
+  deps.readSettings.mockResolvedValue(
+    AlertSettingsSchema.parse({ fontFamily: 'inherit, M PLUS 1p, "Foo\'s Font", "Noto Sans, CJK", Segoe UI,' }),
+  );
+  await runtime.testToast();
+  expect(deps.showToast).toHaveBeenLastCalledWith(
+    expect.objectContaining({ fontFamily: '"M PLUS 1p", "Foo\'s Font", "Noto Sans, CJK", "Segoe UI"' }),
+  );
+  deps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ fontFamily: '"Inter, Segoe UI' }));
+  await runtime.testToast();
+  expect(deps.showToast).toHaveBeenLastCalledWith(expect.objectContaining({ fontFamily: '"Segoe UI"' }));
 });

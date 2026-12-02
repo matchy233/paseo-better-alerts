@@ -33,4 +33,7 @@ it("sanitizes CSS font lists into WPF family names", () => {
   );
   expect(toWpfFontFamily('Segoe UI, "Segoe UI", segoe ui, Sarasa UI SC')).toBe("Segoe UI, Sarasa UI SC");
   expect(toWpfFontFamily('bad#uri, "unterminated, \'unterminated, bad\nline, Noto Sans SC')).toBe("Noto Sans SC");
+  expect(toWpfFontFamily('"Foo\'s Font", "Noto Sans, CJK", inherit, revert, revert-layer, M PLUS 1p, M+ 1p, 0xProto, MyFont (Regular)')).toBe(
+    "Foo's Font, M PLUS 1p, M+ 1p, 0xProto, MyFont (Regular)",
+  );
 });

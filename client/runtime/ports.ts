@@ -47,7 +47,7 @@ export interface SoundPort {
 }
 export interface SurfacePort {
   theme(): AlertThemeColors | null;
-  hostFontFamily(): string;
+  hostFontFamily(): string | null;
   showToast(request: ToastCardRequest): boolean;
   isAgentFocused(target: AgentTarget): boolean;
   desktopPlatform(): string | null;

@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import { ALERT_GLYPH, type FloatingTheme } from "../shared/alerts";
+import { toCssFontFamily } from "../shared/font";
 import type { ToastCardRequest } from "./runtime/ports";
 import type { CaptureToken } from "../shared/ids";
 
@@ -32,29 +33,42 @@ interface DomElement extends DomEventTarget {
     options: { duration: number; easing: string; fill?: string },
   ): DomAnimation;
 }
+interface DomCssStyle {
+  fontFamily?: string;
+  getPropertyValue?(name: string): string;
+}
 declare const document: DomEventTarget & {
   title: string;
   visibilityState: string;
   body: DomElement;
   documentElement?: DomElement;
+  querySelector?(selectors: string): DomElement | null;
   hasFocus(): boolean;
   createElement(tag: string): DomElement;
 };
 declare const window: DomEventTarget & {
   paseoDesktop?: { platform?: string };
   matchMedia(query: string): { matches: boolean };
-  getComputedStyle?(element: DomElement): { fontFamily?: string };
+  getComputedStyle?(element: DomElement): DomCssStyle;
 };
 
 const isWeb = () => Platform.OS === "web";
 
-function computedFont(node: DomElement | undefined): string {
-  return node ? (window.getComputedStyle?.(node).fontFamily ?? "").trim() : "";
+function computedUiFont(root: DomElement | undefined): string {
+  return root ? (window.getComputedStyle?.(root).getPropertyValue?.("--paseo-ui-font") ?? "").trim() : "";
 }
 
-export function hostFontFamily(): string {
-  if (!isWeb()) return "";
-  return computedFont(document.body) || computedFont(document.documentElement);
+function mountedUiFont(): string {
+  const node =
+    document.querySelector?.("#root *:not([data-pmono]):not([data-pmono] *), #overlay-root *:not([data-pmono]):not([data-pmono] *)") ??
+    null;
+  const font = node ? (window.getComputedStyle?.(node).fontFamily ?? "").trim() : "";
+  return /^["']?Times New Roman["']?$/i.test(font) ? "" : font;
+}
+
+export function hostFontFamily(): string | null {
+  if (!isWeb() || !window.getComputedStyle) return null;
+  return computedUiFont(document.documentElement) || mountedUiFont() || null;
 }
 
 export function desktopPlatform(): string | null {
@@ -150,7 +164,7 @@ function mountContainer(corner: ToastCardRequest["corner"]): DomElement {
 
 function buildCard(request: ToastCardRequest, theme: FloatingTheme) {
   const { card } = request;
-  const fontFamily = request.fontFamily ? `${request.fontFamily}, ${FALLBACK_FONT}` : FALLBACK_FONT;
+  const fontFamily = toCssFontFamily([request.fontFamily, FALLBACK_FONT]);
   const root = element("div", {
     position: "relative",
     display: "flex",
