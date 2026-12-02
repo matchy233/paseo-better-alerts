@@ -48,7 +48,7 @@
 | **Terminal needs input** | warning | yes | open the workspace |
 | **Terminal finished** | success | no | open the workspace |
 
-Each card shows the agent or terminal, the host, and a short preview. A terminal card shows the terminal name and its folder; a terminal with no workspace gives a card that opens nothing. Card colors follow your Paseo theme.
+Each card shows the agent or terminal, the host, and a short preview. A terminal card shows the terminal name and its folder; a terminal with no workspace gives a card that opens nothing. Card colors follow your Paseo theme, and cards follow Paseo's UI font by default.
 
 Where the card appears:
 
@@ -129,11 +129,12 @@ Open the **Alerts** row in the sidebar, or **Better alerts** under **Settings â†
 | General | **Corner** | Bottom right, Top right | Bottom right |
 | General | **Dismiss after** | 3 to 30 seconds | 6 seconds |
 | General | **Most cards at once** | 1 to 6 | 4 |
+| General | **Font** | font name or comma-separated list, or empty to follow Paseo | Follow Paseo |
 | Events | each of the five events | on or off, plus a **Sound file**: an absolute path to a WAV or MP3 on the plugin host, up to 1 MiB | see [Alerts](#alerts); built-in chime |
 | Providers | a rule for each agent provider | see [Provider and project rules](#provider-and-project-rules) | Use defaults |
 | Projects | a rule for each project | see [Provider and project rules](#provider-and-project-rules) | Use defaults |
 
-**Corner**, **Dismiss after** and **Most cards at once** apply to in-app cards too.
+**Corner**, **Dismiss after**, **Most cards at once** and **Font** apply to in-app cards too. When **Font** is empty, cards use Paseo's UI font and fall back to the system font. On Windows, floating cards ignore CSS generic font names such as `system-ui` and `sans-serif` and fall back to the Windows system font if no usable font name remains.
 
 If a custom sound cannot load or play, the built-in chime plays instead. Each event has a **Test sound** button on **Events**, and the **Test** section on **General** shows an in-app card and a floating card.
 
@@ -205,7 +206,7 @@ Paseo saves these switches per device. Leave them on in the phone app: Better al
 - To apply rules and the subagent switch, Better alerts reads an agent's provider, workspace, project and parent agent from its host.
 - The **Providers** and **Projects** tabs read those lists from the plugin host. A saved rule keeps the provider or project name and its sound paths in the plugin settings.
 - The plugin host reads custom sound files and sends their bytes to the window that asked, which can be on another device.
-- The daemon that draws a floating card passes its text to a local Windows helper (PowerShell with WPF).
+- The daemon that draws a floating card passes its text and font to a local Windows helper (PowerShell with WPF). The helper also reads your Windows preferred language list so Chinese, Japanese and Korean text uses your preferred script.
 - The window briefly puts a random token in its title so the helper can find it.
 - With several copies, each daemon sends the window a short hash of its machine name, platform and home folder, so every window picks the same copy. The copies share settings and card requests inside the window.
 
