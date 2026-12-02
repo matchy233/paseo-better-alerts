@@ -229,6 +229,7 @@ In Paseo 0.18 the host sends the phone a notification when no Paseo app has been
 npm install
 npm run typecheck
 npm test
+npm run test:e2e
 ```
 
 On Windows, check that the floating card helper starts and draws a card:

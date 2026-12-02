@@ -1,7 +1,7 @@
 // Real Paseo Desktop (Electron) e2e for the floating card path:
-// app in background -> real agent error -> WPF floating card on the desktop -> click -> app in front at the target.
-// Windows only. Needs Paseo Desktop and codex installed. Moves the real mouse and clicks once (~1 s), so the
-// screen must be unlocked. Never touches the user's running Paseo, its home, or port 6767.
+// app in background -> stub agent error -> WPF floating card on the desktop -> click -> app in front at the target.
+// Windows only. Needs Paseo Desktop installed (no external LLM provider required). Moves the real mouse and clicks
+// once (~1 s), so the screen must be unlocked. Never touches the user's running Paseo, its home, or port 6767.
 // Fully isolated: a second Paseo.exe with its own userData (own single-instance lock), its own PASEO_HOME and
 // a free port.
 // Usage (from any dir): npm run e2e:desktop
@@ -9,18 +9,21 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
-import { ensureTools } from "./tools.mjs";
+import { chromium } from "@playwright/test";
 
+const require = createRequire(import.meta.url);
+const cliBin = join(dirname(require.resolve("@getpaseo/cli/package.json")), "bin", "paseo");
 const checkout = await realpath(process.argv[2] ?? fileURLToPath(new URL("../..", import.meta.url)));
+const stubPluginDir = join(checkout, "e2e", "support", "stub-provider");
 const PLUGIN = "paseo-better-alerts";
 const PASEO_EXE = process.env.PASEO_EXE ?? join(process.env.LOCALAPPDATA, "Programs/Paseo/Paseo.exe");
 const scratch = process.env.E2E_SCRATCH ?? join(tmpdir(), "better-alerts-e2e");
-const { chromium, cliBin } = await ensureTools(scratch);
 const runId = randomUUID().slice(0, 8);
 const evidence = join(scratch, "desktop-evidence-" + new Date().toISOString().replace(/[:.]/g, "-"));
 const home = join(scratch, "dhome-" + runId);
@@ -130,6 +133,10 @@ try {
   record("isolated desktop starts its own daemon on the scratch home", up);
   if (!up) throw new Error("daemon not up");
 
+  const addStub = await cli(["plugin", "add", stubPluginDir, "--json"], 120000);
+  const lsStub = await cli(["plugin", "ls", "e2e-stub-provider", "--json"]);
+  record("stub provider plugin installs and reaches running", addStub.code === 0 && /running/.test(lsStub.stdout), addStub.stderr);
+
   const add = await cli(["plugin", "add", checkout, "--json"], 120000);
   const ls = await cli(["plugin", "ls", PLUGIN, "--json"]);
   record("plugin installs by path and reaches running", add.code === 0 && /running/.test(ls.stdout), add.stderr);
@@ -167,7 +174,7 @@ try {
   const focus = await cdpEval("({ visible: document.visibilityState, focused: document.hasFocus() })");
   record("app is in the background", !(focus.visible === "visible" && focus.focused), JSON.stringify({ ...focus, minimized: appWindows.map((w) => w.title) }));
 
-  const run = await cli(["run", "--provider", "codex", "--model", "nonexistent-test-model", "--cwd", home, "--wait-timeout", "20s", "Reply with PONG."], 40000);
+  const run = await cli(["run", "--provider", "e2e-stub", "--cwd", home, "--wait-timeout", "15s", "error: desktop-floating-check"], 40000);
   let card;
   for (let i = 0; i < 40 && !card; i++) {
     await delay(500);

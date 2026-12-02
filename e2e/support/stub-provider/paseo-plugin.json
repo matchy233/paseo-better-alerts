@@ -1,0 +1,8 @@
+{
+  "id": "e2e-stub-provider",
+  "name": "E2E Stub Provider",
+  "description": "Deterministic in-process agent provider for Better alerts E2E tests.",
+  "requirements": {
+    "paseo": ">=0.18.0"
+  }
+}

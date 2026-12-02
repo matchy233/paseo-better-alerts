@@ -2,6 +2,6 @@ import { defineConfig, configDefaults } from "vitest/config";
 
 export default defineConfig({
   test: {
-    exclude: [...configDefaults.exclude, "brain/**", "target/**", ".metrics/**"],
+    exclude: [...configDefaults.exclude, "brain/**", "e2e/**", "target/**", ".metrics/**"],
   },
 });

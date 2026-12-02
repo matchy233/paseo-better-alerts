@@ -6,3 +6,5 @@ coverage/
 /worklogs
 /.metrics/
 /target/
+playwright-report/
+test-results/
