@@ -390,11 +390,20 @@ namespace BetterAlerts
             }
         }
 
+        private static bool IsPrimarySubtag(string tag, string subtag)
+        {
+            return tag.Equals(subtag, StringComparison.OrdinalIgnoreCase)
+                || (tag.Length > subtag.Length
+                    && tag.StartsWith(subtag, StringComparison.OrdinalIgnoreCase)
+                    && tag[subtag.Length] == '-');
+        }
+
         private static bool IsCjkLanguage(string tag)
         {
-            return tag.StartsWith("zh", StringComparison.OrdinalIgnoreCase)
-                || tag.StartsWith("ja", StringComparison.OrdinalIgnoreCase)
-                || tag.StartsWith("ko", StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(tag)) return false;
+            return IsPrimarySubtag(tag, "zh")
+                || IsPrimarySubtag(tag, "ja")
+                || IsPrimarySubtag(tag, "ko");
         }
 
         private static XmlLanguage ResolveLanguage()
