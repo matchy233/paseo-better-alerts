@@ -1,7 +1,6 @@
 import type { PluginComposer, PluginComposerSelector } from "@getpaseo/plugin/client";
-import type { ToastApi } from "@getpaseo/plugin/client/ui";
-import type { AlertThemeColors } from "../shared/alerts";
 import type { AgentId } from "../shared/ids";
+import type { MountedWindow } from "./mounted-window";
 import type { HostSummary } from "./runtime/observer";
 import { byRank, createPeerRegistry, leads, type Peer, type PeerRegistry } from "./runtime/peers";
 import { sameComposer } from "./runtime/routing";
@@ -19,33 +18,28 @@ export interface WindowPeer extends Peer, FloatingSurface {
 
 export interface AlertsWindow {
   registry: PeerRegistry<WindowPeer>;
-  hosts: readonly HostSummary[] | null;
-  theme: AlertThemeColors | null;
-  toast: ToastApi | null;
 }
 
 // Paseo loads one copy of this bundle per host into the same JS realm; only one copy's sidebar row mounts.
-const WINDOW_KEY = Symbol.for("paseo-better-alerts.window.v2");
+const WINDOW_KEY = Symbol.for("paseo-better-alerts.window.v3");
 
 export function alertsWindow(scope: object = globalThis): AlertsWindow {
   const slots = scope as Record<symbol, AlertsWindow | undefined>;
-  slots[WINDOW_KEY] ??= { registry: createPeerRegistry<WindowPeer>(), hosts: null, theme: null, toast: null };
+  slots[WINDOW_KEY] ??= { registry: createPeerRegistry<WindowPeer>() };
   return slots[WINDOW_KEY];
 }
 
-export function joinWindow(shared: AlertsWindow, peer: WindowPeer): () => void {
-  const unsubscribe = shared.registry.subscribe(() => peer.syncRole());
+export function joinWindow(shared: AlertsWindow, mounted: MountedWindow, peer: WindowPeer): () => void {
+  const stopRole = shared.registry.subscribe(() => peer.syncRole());
+  const stopHosts = mounted.onHosts((hosts) => peer.setHosts(hosts));
   const leave = shared.registry.join(peer);
-  if (shared.hosts) peer.setHosts(shared.hosts);
+  const hosts = mounted.hosts();
+  if (hosts) peer.setHosts(hosts);
   return () => {
-    unsubscribe();
+    stopRole();
+    stopHosts();
     leave();
   };
-}
-
-export function publishHosts(shared: AlertsWindow, hosts: readonly HostSummary[]): void {
-  shared.hosts = hosts;
-  for (const peer of shared.registry.peers()) peer.setHosts(hosts);
 }
 
 export function floatingPeers(shared: AlertsWindow, self: WindowPeer): WindowPeer[] {

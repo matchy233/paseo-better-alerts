@@ -11,6 +11,7 @@ import type { AlertsRuntime } from "./runtime/runtime";
 import type { SettingsStore } from "./runtime/settings-sync";
 import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
+import type { MountedWindow } from "./mounted-window";
 import { desktopPlatform, hostFontFamily, isWindowFocused, markWindowTitle, onWindowUse, showToastCard } from "./web";
 import { composerFor, floatingPeers, isAgentFocused, type AlertsWindow, type WindowPeer } from "./window";
 
@@ -52,7 +53,12 @@ export function createSelfPeer(client: PluginClientContext, current: () => Alert
   };
 }
 
-export function createEffects(client: PluginClientContext, shared: AlertsWindow, self: WindowPeer) {
+export function createEffects(
+  client: PluginClientContext,
+  mounted: MountedWindow,
+  shared: AlertsWindow,
+  self: WindowPeer,
+) {
   const pendingJump: PendingJump = { target: null };
   const clientId = ClientIdSchema.parse(randomId("c"));
 
@@ -90,7 +96,7 @@ export function createEffects(client: PluginClientContext, shared: AlertsWindow,
     desktopPlatform,
     isWindowFocused,
     isAgentFocused: (target: AgentTarget) => isAgentFocused(shared, target.agentId),
-    theme: () => shared.theme,
+    theme: () => mounted.theme,
     hostFontFamily,
     showToast: showToastCard,
     openTarget(target) {

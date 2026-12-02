@@ -7,16 +7,18 @@ import { createJumpScreen } from "./jump-screen";
 import { createSettingsScreen } from "./settings/screen";
 import { createSidebarItem } from "./sidebar-item";
 import { clearToastCards } from "./web";
+import { mountedWindow } from "./mounted-window";
 import { alertsWindow, followLeader, joinWindow, settingsRole } from "./window";
 
 export function contributeAlerts(client: PluginClientContext): () => void {
+  const mounted = mountedWindow();
   const shared = alertsWindow();
   let runtime: AlertsRuntime | null = null;
   const self = createSelfPeer(client, () => runtime);
-  const { deps, pendingJump } = createEffects(client, shared, self);
+  const { deps, pendingJump } = createEffects(client, mounted, shared, self);
   const created = createAlertsRuntime(deps);
   runtime = created;
-  const leaveWindow = joinWindow(shared, self);
+  const leaveWindow = joinWindow(shared, mounted, self);
   const stopFollowing = followLeader(shared, self);
   const role = settingsRole(shared, self);
   const removers = [
@@ -34,9 +36,9 @@ export function contributeAlerts(client: PluginClientContext): () => void {
     client.addSidebarFooterItem({
       id: "alerts",
       title: "Alerts",
-      Component: createSidebarItem({ shared, openSettings: role.openLeaderSettings }),
+      Component: createSidebarItem({ mounted, openSettings: role.openLeaderSettings }),
     }),
-    ...addAlertCommands({ client, runtime: created, shared, self }),
+    ...addAlertCommands({ client, runtime: created, mounted, shared, self }),
   ];
   return () => {
     for (const remove of removers) void remove();
