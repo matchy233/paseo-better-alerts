@@ -281,6 +281,35 @@ function buildCard(request: ToastCardRequest, theme: FloatingTheme) {
   return { root, close, progress };
 }
 
+function onActivate(target: DomElement, activate: () => void): void {
+  target.addEventListener("click", activate);
+  target.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") activate();
+  });
+}
+
+function enter(root: DomElement): void {
+  root.animate(
+    [
+      { opacity: "0", transform: "translateY(8px) scale(0.98)" },
+      { opacity: "1", transform: "translateY(0) scale(1)" },
+    ],
+    { duration: ENTER_MS, easing: "ease-out" },
+  );
+}
+
+function leave(root: DomElement, animated: boolean): void {
+  if (!animated) return root.remove();
+  root.style.pointerEvents = "none";
+  root.animate(
+    [
+      { opacity: "1", transform: "translateX(0)" },
+      { opacity: "0", transform: "translateX(12px)" },
+    ],
+    { duration: EXIT_MS, easing: "ease-in", fill: "forwards" },
+  ).onfinish = () => root.remove();
+}
+
 export function showToastCard(request: ToastCardRequest): boolean {
   if (!isWeb()) return false;
   const { theme, durationMs, maxCards, onPress } = request;
@@ -305,37 +334,23 @@ export function showToastCard(request: ToastCardRequest): boolean {
       gone = true;
       cards = cards.filter((entry) => entry !== live);
       countdown.cancel();
-      if (!animated) return root.remove();
-      root.style.pointerEvents = "none";
-      root.animate(
-        [
-          { opacity: "1", transform: "translateX(0)" },
-          { opacity: "0", transform: "translateX(12px)" },
-        ],
-        { duration: EXIT_MS, easing: "ease-in", fill: "forwards" },
-      ).onfinish = () => root.remove();
+      leave(root, animated);
     },
   };
 
   countdown.onfinish = () => live.dismiss();
-  root.addEventListener("pointerenter", () => {
-    hovered = true;
-    root.style.borderColor = theme.accent;
+  const hover = (next: boolean) => {
+    hovered = next;
+    root.style.borderColor = next ? theme.accent : mix(theme.accent, 55);
     live.sync();
-  });
-  root.addEventListener("pointerleave", () => {
-    hovered = false;
-    root.style.borderColor = mix(theme.accent, 55);
-    live.sync();
-  });
+  };
+  root.addEventListener("pointerenter", () => hover(true));
+  root.addEventListener("pointerleave", () => hover(false));
   const press = () => {
     live.dismiss();
     onPress();
   };
-  root.addEventListener("click", press);
-  root.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") press();
-  });
+  onActivate(root, press);
   close.addEventListener("keydown", (event) => event.stopPropagation());
   close.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -345,15 +360,7 @@ export function showToastCard(request: ToastCardRequest): boolean {
   parent.insertBefore(root, parent.firstChild);
   cards.push(live);
   while (cards.length > maxCards) cards[0]?.dismiss();
-  if (animated) {
-    root.animate(
-      [
-        { opacity: "0", transform: "translateY(8px) scale(0.98)" },
-        { opacity: "1", transform: "translateY(0) scale(1)" },
-      ],
-      { duration: ENTER_MS, easing: "ease-out" },
-    );
-  }
+  if (animated) enter(root);
   live.sync();
   return true;
 }
