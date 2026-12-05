@@ -72,7 +72,7 @@ it("shows with the claimed handle and isolates routes for clients sharing a card
   expect(await handlers.show(input)).toEqual({ ok: true });
   expect(await handlers.show({ ...input, clientId: clientId("second"), fontFamily: '"Foo\'s Font", "Noto Sans, CJK", Segoe UI' })).toEqual({ ok: true });
   const [a, b] = driver.show.mock.calls.map(([card]) => card);
-  expect(a).toMatchObject({ activate: "123", colors: { surface: "#FF222222" }, fontFamily: "Inter, Segoe UI" });
+  expect(a).toMatchObject({ kind: "error", glyph: "!", activate: "123", colors: { surface: "#FF222222" }, fontFamily: "Inter, Segoe UI" });
   expect(b.activate).toBe("789");
   expect(b.fontFamily).toBe("Foo's Font, Segoe UI");
   expect(a.key).not.toBe(b.key);

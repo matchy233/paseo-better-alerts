@@ -43,7 +43,7 @@ export function createAlertHandlers(driver: FloatingDriver) {
       const key = hub.route({ clientId, cardId, target });
       const shown = await driver.show({
         key, activate, colors, corner, fontFamily: toWpfFontFamily(fontFamily), durationMs, maxCards,
-        badge, title, body, hostLabel, glyph: ALERT_GLYPH[kind],
+        badge, title, body, hostLabel, kind, glyph: ALERT_GLYPH[kind],
       });
       return hub.complete(key, shown) ? { ok: true } : { ok: false, reason: "helper-failed" };
     },

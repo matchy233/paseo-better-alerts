@@ -10,7 +10,7 @@ import { captureToken, windowHandle } from "../ids";
 
 const colors = { surface: "#FF222222", border: "#FF333333", foreground: "#FFEEEEEE", foregroundMuted: "#FFAAAAAA", accent: "#FF44CC66" };
 const card: HelperCard = {
-  key: "test", activate: windowHandle("0"), glyph: "✓", badge: "Completed", title: "窗口 ✓", body: "Helper smoke",
+  key: "test", activate: windowHandle("0"), kind: "completion", glyph: "✓", badge: "Completed", title: "窗口 ✓", body: "Helper smoke",
   hostLabel: "Test", colors, corner: "bottom-right", fontFamily: "", durationMs: 60000, maxCards: 4,
 };
 
