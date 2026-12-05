@@ -25,13 +25,13 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Paseo-%E2%89%A5%200.18.0-7253b9?style=flat-square" alt="Paseo 0.18.0 or later">
-  <img src="https://img.shields.io/badge/floating%20cards-Windows-2672af?style=flat-square" alt="Floating cards on Windows">
+  <img src="https://img.shields.io/badge/floating%20cards-Windows%20%7C%20macOS-2672af?style=flat-square" alt="Floating cards on Windows and macOS">
 </p>
 
 <p align="center">
   A chime and a card for the same five events Paseo notifies about,<br>
   from every host Paseo is connected to.<br>
-  In the app while Paseo is focused, as a <b>floating card</b> on Windows while it is in the background.
+  In the app while Paseo is focused, as a <b>floating card</b> on Windows and macOS while it is in the background.
 </p>
 
 <p align="center">
@@ -53,12 +53,13 @@ Each card shows the agent or terminal, the host, and a short preview. A terminal
 Where the card appears:
 
 - **Paseo focused:** inside the app.
-- **Paseo Desktop on Windows, in the background or minimized:** a floating card in a corner of the screen. Clicking it brings Paseo forward and opens the agent. If Windows declines to bring the window forward, the taskbar button flashes and the agent still opens.
+- **Paseo Desktop on Windows, in the background or minimized:** a floating card in a corner of the screen, laid out like a Windows 11 notification. Clicking it brings Paseo forward and opens the agent. If Windows declines to bring the window forward, the taskbar button flashes and the agent still opens.
+- **Paseo Desktop on macOS, in the background or minimized:** a floating card in a corner of the screen, laid out like a macOS notification, in Liquid Glass on macOS 26 and frosted glass on older versions. It never takes focus and shows on every Space. Clicking it brings Paseo forward and opens the agent. With several Paseo windows open, Paseo comes forward as a whole rather than the one window the alert belongs to.
 - **Browser tab in the background:** inside the app, still visible when you return to the tab.
 
 ## Screenshots
 
-**Floating card** on the Windows desktop while Paseo is in the background. Success, danger and warning cards stack in the corner you pick:
+**Floating card** on the desktop while Paseo is in the background. Success, danger and warning cards stack in the corner you pick:
 
 <p>
   <picture>
@@ -98,7 +99,7 @@ Where the card appears:
 
 Requires Paseo **0.18.0** or later on every connected host, with plugins enabled on the daemon (**Settings → Plugins**).
 
-Install Better alerts on the daemon that runs on the same Windows machine as Paseo Desktop: floating cards need it there. To get floating cards on several computers, install it on each one; see [More than one host](#more-than-one-host).
+Install Better alerts on the daemon that runs on the same Windows or macOS machine as Paseo Desktop: floating cards need it there. To get floating cards on several computers, install it on each one; see [More than one host](#more-than-one-host).
 
 ```bash
 paseo plugin install git:matchy233/paseo-better-alerts
@@ -130,13 +131,13 @@ Open the **Alerts** row in the sidebar, or **Better alerts** under **Settings �
 | General | **Dismiss after** | 3 to 30 seconds | 6 seconds |
 | General | **Most cards at once** | 1 to 6 | 4 |
 | General | **Font** | font name or comma-separated list, or empty to follow Paseo | Follow Paseo |
-| Events | each of the five events | on or off, plus a **Sound file**: an absolute path to a WAV or MP3 on the plugin host, up to 1 MiB | see [Alerts](#alerts); built-in chime |
+| Events | each of the five events | on or off, plus a **Sound**: a system sound of the plugin host, or a **Sound file**: an absolute path to a WAV, MP3 or AIFF on the plugin host, up to 1 MiB | see [Alerts](#alerts); built-in chime |
 | Providers | a rule for each agent provider | see [Provider and project rules](#provider-and-project-rules) | Use defaults |
 | Projects | a rule for each project | see [Provider and project rules](#provider-and-project-rules) | Use defaults |
 
-**Corner**, **Dismiss after**, **Most cards at once** and **Font** apply to in-app cards too. When **Font** is empty, cards use Paseo's UI font and fall back to the system font. On Windows, floating cards ignore CSS generic font names such as `system-ui` and `sans-serif` and fall back to the Windows system font if no usable font name remains.
+**Corner**, **Dismiss after**, **Most cards at once** and **Font** apply to in-app cards too. When **Font** is empty, cards use Paseo's UI font and fall back to the system font. Floating cards ignore CSS generic font names such as `system-ui` and `sans-serif` and fall back to the system font if no usable font name remains.
 
-If a custom sound cannot load or play, the built-in chime plays instead. Each event has a **Test sound** button on **Events**, and the **Test** section on **General** shows an in-app card and a floating card.
+The **Sound** list offers the plugin host's system sounds: those in `/System/Library/Sounds` on macOS and the WAV files in the Windows `Media` folder. It is hidden on hosts without them. A path typed in **Sound file** shows there as **Custom file**. AIFF files must be uncompressed; they are converted to WAV on the plugin host. If a custom sound cannot load or play, the built-in chime plays instead. Each event has a **Test sound** button on **Events**, and the **Test** section on **General** shows an in-app card and a floating card.
 
 The Command Center adds **Test floating alert** and **Toggle mute alerts**. Unmuting restores the alert style you had.
 
@@ -149,7 +150,7 @@ The **Providers** and **Projects** tabs list the agent providers and projects on
 | Rule | What its alerts do |
 | --- | --- |
 | **Use defaults** | follow the next layer |
-| **Custom sounds** | play the sound file set for each event; an event left empty follows the next layer |
+| **Custom sounds** | play the system sound or sound file set for each event; an event left empty follows the next layer |
 | **Cards only, no sound** | show a card without sound; with the **Sound only** alert style, nothing happens |
 | **No alerts** | stay off |
 
@@ -163,7 +164,7 @@ The **Providers** and **Projects** tabs list the agent providers and projects on
 If you use Paseo Desktop on several computers, install Better alerts on each computer's daemon, at the same version. The copies then work as one:
 
 - **One copy sends the alerts.** In every window, the copies pick the same one automatically; you cannot choose it. Each event still alerts once, in the window used most recently (see [Limits](#limits)). Elsewhere in this README, *the plugin host* means the host whose copy sends the alerts.
-- **Floating cards follow you.** The sending copy asks its own daemon to draw the card, then the other copies' daemons, so the card appears on the Windows machine where the alerting window is. If no daemon on that machine runs Better alerts, the card appears inside the app instead.
+- **Floating cards follow you.** The sending copy asks its own daemon to draw the card, then the other copies' daemons, so the card appears on the Windows or macOS machine where the alerting window is. If no daemon on that machine runs Better alerts, the card appears inside the app instead.
 - **One set of settings.** The sending copy's settings apply. Its settings page starts with **⭐ Alerts in this window are sent from this host**. On the other hosts the page shows **📨 Alerts in this window run from another host** and an **Open active settings** button instead of the settings. The other copies copy the active settings every few seconds, so a copy that takes over alerts the same way. The **Alerts** row and **Toggle mute alerts** always change the active settings.
 - **Automatic takeover.** When the sending host's daemon disconnects, or Better alerts is turned off there, another copy takes over within seconds.
 - **Skipping the agent you are viewing** covers agents on every host that runs Better alerts.
@@ -206,8 +207,8 @@ Paseo saves these switches per device. Leave them on in the phone app: Better al
 - To apply rules and the subagent switch, Better alerts reads an agent's provider, workspace, project and parent agent from its host.
 - The **Providers** and **Projects** tabs read those lists from the plugin host. A saved rule keeps the provider or project name and its sound paths in the plugin settings.
 - The plugin host reads custom sound files and sends their bytes to the window that asked, which can be on another device.
-- The daemon that draws a floating card passes its text and font to a local Windows helper (PowerShell with WPF). The helper also reads your Windows preferred language list so Chinese, Japanese and Korean text uses your preferred script.
-- The window briefly puts a random token in its title so the helper can find it.
+- The daemon that draws a floating card passes its text and font to a local helper. On Windows it is PowerShell with WPF; it also reads your Windows preferred language list so Chinese, Japanese and Korean text uses your preferred script. On macOS it is a JavaScript for Automation script run by `osascript`, which also checks whether Paseo Desktop is running.
+- On Windows, the window briefly puts a random token in its title so the helper can find it.
 - With several copies, each daemon sends the window a short hash of its machine name, platform and home folder, so every window picks the same copy. The copies share settings and card requests inside the window.
 
 Nothing leaves Paseo and its local helper.
@@ -232,7 +233,7 @@ npm test
 npm run test:e2e
 ```
 
-On Windows, check that the floating card helper starts and draws a card:
+On Windows, check that the floating card helper starts and draws a card (the check runs only on Windows):
 
 ```bash
 npm run smoke:floating
