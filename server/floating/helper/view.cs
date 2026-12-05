@@ -233,9 +233,28 @@ namespace BetterAlerts
             StackPanel lines = new StackPanel();
             lines.Children.Add(BuildHeader(spec, card, look, accent));
 
+            Grid content = new Grid();
+            content.Margin = new Thickness(16, 10, 16, 16);
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            lines.Children.Add(content);
+
+            Border glyph = new Border();
+            glyph.Width = 32;
+            glyph.Height = 32;
+            glyph.CornerRadius = new CornerRadius(16);
+            glyph.Background = accent;
+            glyph.VerticalAlignment = VerticalAlignment.Top;
+            glyph.Margin = new Thickness(0, 4, 12, 0);
+            TextBlock glyphText = Text(spec.Glyph, 15, FontWeights.Bold, look.Surface);
+            glyphText.HorizontalAlignment = HorizontalAlignment.Center;
+            glyphText.VerticalAlignment = VerticalAlignment.Center;
+            glyph.Child = glyphText;
+            content.Children.Add(glyph);
+
             StackPanel message = new StackPanel();
-            message.Margin = new Thickness(16, 10, 16, 16);
-            lines.Children.Add(message);
+            Grid.SetColumn(message, 1);
+            content.Children.Add(message);
 
             message.Children.Add(Line(spec.Title, look.Primary));
 
