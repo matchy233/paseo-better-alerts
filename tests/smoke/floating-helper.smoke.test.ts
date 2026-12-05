@@ -1,10 +1,11 @@
-import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { execFileSync, spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once, type EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { HelperCard } from "../../server/floating/driver";
+import { createMacDriver, spawnMacHelper } from "../../server/floating/mac-driver";
 import { createWindowsDriver, spawnHelper } from "../../server/floating/windows-driver";
 import { captureToken, windowHandle } from "../ids";
 
@@ -138,6 +139,103 @@ describe.runIf(process.platform === "win32" && process.env.BETTER_ALERTS_SMOKE =
     const result = execFileSync("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
       { encoding: "utf8", windowsHide: true, timeout: 10000 }).trim();
     const running = new Set([...result.split(/\s+/).filter(Boolean).map(Number), ...pids.filter(processExists)]);
+    console.log("leftover helper processes: " + running.size);
+    expect(running.size).toBe(0);
+    expect(directories.filter(existsSync)).toEqual([]);
+  });
+});
+
+const macSmoke = process.platform === "darwin" && process.env.BETTER_ALERTS_SMOKE === "1";
+
+function paseoDesktopRunning(): boolean {
+  return execFileSync("/usr/bin/osascript", ["-e", 'application id "sh.paseo.desktop" is running'], { encoding: "utf8" }).trim() === "true";
+}
+
+describe.runIf(macSmoke)("macOS floating helper", () => {
+  const paseoRunning = macSmoke && paseoDesktopRunning();
+  const hexColors = { surface: "#222222", border: "#333333", foreground: "#EEEEEE", foregroundMuted: "#AAAAAA", accent: "#44CC66" };
+  const macCard: HelperCard = { ...card, colors: hexColors };
+  const directories: string[] = [];
+  const pids: number[] = [];
+
+  function driverWithProcess(start = spawnMacHelper) {
+    const children: ChildProcessWithoutNullStreams[] = [];
+    const driver = createMacDriver((script) => {
+      directories.push(dirname(script));
+      const child = start(script);
+      children.push(child);
+      if (child.pid) pids.push(child.pid);
+      return child;
+    });
+    return { driver, children };
+  }
+
+  it.runIf(paseoRunning)("captures Paseo Desktop, shows two cards in one helper, and disposes", async () => {
+    const { driver, children } = driverWithProcess();
+    try {
+      const capture = await driver.capture(captureToken(randomUUID()));
+      expect(capture).toEqual({ ok: true, hwnd: "paseo-app" });
+      if (!capture.ok) throw new Error(capture.reason);
+      expect(await driver.show({ ...macCard, activate: capture.hwnd })).toBe(true);
+      const dismissed = new Promise<string>((resolve) => driver.onDismiss(resolve));
+      driver.dismiss(macCard.key);
+      expect(await dismissed).toBe(macCard.key);
+      expect(await driver.show({ ...macCard, key: "second", fontFamily: "PingFang SC, Helvetica Neue", activate: capture.hwnd })).toBe(true);
+      expect(children).toHaveLength(1);
+    } finally {
+      await driver.dispose();
+    }
+  }, 35000);
+
+  it.runIf(!paseoRunning)("declines cards while Paseo Desktop is not running", async () => {
+    const { driver } = driverWithProcess();
+    try {
+      expect(await driver.capture(captureToken(randomUUID()))).toEqual({ ok: false, reason: "no-window" });
+      expect(await driver.show({ ...macCard, activate: windowHandle("paseo-app") })).toBe(false);
+    } finally {
+      await driver.dispose();
+    }
+  }, 35000);
+
+  it("exits on EOF without driver disposal, and its directory is removed", async () => {
+    const { driver, children } = driverWithProcess();
+    try {
+      expect(await driver.capture(captureToken(randomUUID()))).toHaveProperty("ok");
+      const [child] = children;
+      const exit = waitFor(child, "exit", 5000);
+      child.stdin.end();
+      expect(await exit).toEqual([0, null]);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(existsSync(directories.at(-1)!)).toBe(false);
+    } finally {
+      await driver.dispose();
+    }
+  }, 28000);
+
+  it("forcibly stops a helper that ignores stdin", async () => {
+    const { driver, children } = driverWithProcess(() =>
+      spawn("/bin/sh", ["-c", "echo '{\"type\":\"ready\"}'; sleep 60"]));
+    try {
+      const show = driver.show(macCard);
+      const [child] = children;
+      await waitFor(child.stdout, "data", 10000);
+      const start = performance.now();
+      await driver.dispose();
+      expect(performance.now() - start).toBeLessThan(1500);
+      expect(await show).toBe(false);
+      expect(processExists(child.pid!)).toBe(false);
+    } finally {
+      await driver.dispose();
+      for (const child of children) await stop(child);
+    }
+  }, 13000);
+
+  afterAll(() => {
+    const running = new Set(pids.filter(processExists));
+    for (const directory of directories) {
+      const found = spawnSync("/usr/bin/pgrep", ["-f", basename(directory)], { encoding: "utf8" }).stdout;
+      for (const pid of found.split(/\s+/).filter(Boolean)) running.add(Number(pid));
+    }
     console.log("leftover helper processes: " + running.size);
     expect(running.size).toBe(0);
     expect(directories.filter(existsSync)).toEqual([]);
