@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import {
-  FloatingClickSchema, claimWindowRpc, electAlertRpc, floatingClicksSubscription, loadSoundRpc, presenceSubscription,
-  reportClientRpc, showFloatingRpc,
+  FloatingClickSchema, claimWindowRpc, electAlertRpc, floatingClicksSubscription, listSystemSoundsRpc, loadSoundRpc,
+  presenceSubscription, reportClientRpc, showFloatingRpc,
 } from "../../shared/contracts";
 
 it("defines all alert names and parses the inputs, including a test card with no target", () => {
@@ -14,6 +14,7 @@ it("defines all alert names and parses the inputs, including a test card with no
     [showFloatingRpc, "alerts.show-floating", show],
     [floatingClicksSubscription, "alerts.floating-clicks", { clientId }],
     [loadSoundRpc, "alerts.load-sound", { path: "sound.wav" }],
+    [listSystemSoundsRpc, "alerts.list-system-sounds", {}],
   ] as const) {
     expect(contract.name).toBe(name);
     expect(contract.input.parse(input)).toEqual(input);

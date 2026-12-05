@@ -3,7 +3,7 @@ import {
   attentionTarget, describeAlert, describeTerminalAlert, sampleCard, signalKind, signalWorkspaceId, type AlertSignal,
 } from "./attention";
 import { chimeBase64 } from "./chimes";
-import type { FloatingFailure, LoadSoundResult, SoundError } from "../../shared/contracts";
+import type { FloatingFailure, LoadSoundResult, SoundError, SystemSound } from "../../shared/contracts";
 import { toCssFontFamily } from "../../shared/font";
 import { createFloatingSession, type FloatingSession } from "./floating-session";
 import { createHostObserver, type AgentInfo, type HostObserver, type HostSummary } from "./observer";
@@ -30,6 +30,7 @@ export interface AlertsRuntime {
   rank(): string | null;
   syncRole(): void;
   showFloatingHere(request: FloatingRequest): Promise<FloatingFailure | null>;
+  listSystemSounds(): Promise<SystemSound[]>;
   testSound(kind: AlertKind, soundPath: string): Promise<SoundOutcome>;
   testToast(): Promise<TestOutcome>;
   testFloating(): Promise<TestOutcome>;
@@ -315,6 +316,7 @@ export function createAlertsRuntime(deps: AlertsRuntimeDeps): AlertsRuntime {
     rank: runtime.rank.bind(runtime),
     syncRole: runtime.syncRole.bind(runtime),
     showFloatingHere: runtime.showFloatingHere.bind(runtime),
+    listSystemSounds: () => deps.listSystemSounds(),
     testSound: runtime.testSound.bind(runtime),
     testToast: runtime.testToast.bind(runtime),
     testFloating: runtime.testFloating.bind(runtime),

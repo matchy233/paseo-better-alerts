@@ -4,14 +4,17 @@ import { createElection, createElectionHandlers } from "./server/election";
 import { createAlertHandlers } from "./server/handlers";
 import { localDaemonKey } from "./server/identity";
 import { createSoundLoader } from "./server/sound-file";
+import { createSystemSoundLister } from "./server/system-sounds";
 import {
-  claimWindowRpc, electAlertRpc, floatingClicksSubscription, loadSoundRpc, presenceSubscription, reportClientRpc, showFloatingRpc,
+  claimWindowRpc, electAlertRpc, floatingClicksSubscription, listSystemSoundsRpc, loadSoundRpc, presenceSubscription, reportClientRpc,
+  showFloatingRpc,
 } from "./shared/contracts";
 import { alertSettings } from "./shared/settings";
 
 export default function contribute(server: PluginServerContext) {
   server.registerSettings(alertSettings);
   const load = createSoundLoader();
+  const listSystemSounds = createSystemSoundLister();
   const driver = createFloatingDriver();
   const handlers = createAlertHandlers(driver);
   server.handle(claimWindowRpc, handlers.claim);
@@ -22,5 +25,6 @@ export default function contribute(server: PluginServerContext) {
   server.handle(reportClientRpc, election.report);
   server.handle(electAlertRpc, election.elect);
   server.handle(loadSoundRpc, ({ path }) => load(path));
+  server.handle(listSystemSoundsRpc, async () => ({ sounds: await listSystemSounds() }));
   return () => driver.dispose();
 }

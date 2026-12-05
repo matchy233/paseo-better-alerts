@@ -1,6 +1,7 @@
 import type { AgentTarget, AlertCard, AlertTarget, AlertThemeColors, FloatingTheme } from "../../shared/alerts";
 import type {
   ElectAlertInput, FloatingClick, FloatingFailure, FloatingOutcome, LoadSoundResult, ReportClientInput, ShowFloatingInput,
+  SystemSound,
 } from "../../shared/contracts";
 import type { AlertSettings, FloatingCorner } from "../../shared/settings";
 import type { ClientId } from "../../shared/ids";
@@ -43,6 +44,8 @@ export interface FloatingPort {
 }
 export interface SoundPort {
   loadSound(path: string): Promise<LoadSoundResult>;
+  /** Sounds installed on this copy's plugin host; empty when it cannot be asked. */
+  listSystemSounds(): Promise<SystemSound[]>;
   playAudio(input: { base64: string; mimeType: string }): Promise<void>;
 }
 export interface SurfacePort {

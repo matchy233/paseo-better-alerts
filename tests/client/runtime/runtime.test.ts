@@ -44,6 +44,7 @@ function fixture() {
     readSettings: vi.fn<AlertsRuntimeDeps["readSettings"]>().mockResolvedValue(AlertSettingsSchema.parse({})),
     loadSound: vi.fn<AlertsRuntimeDeps["loadSound"]>().mockResolvedValue(goodSound),
     playAudio: vi.fn<AlertsRuntimeDeps["playAudio"]>().mockResolvedValue(undefined),
+    listSystemSounds: vi.fn<AlertsRuntimeDeps["listSystemSounds"]>().mockResolvedValue([]),
     claimWindow: vi.fn<AlertsRuntimeDeps["claimWindow"]>().mockResolvedValue({ ok: true }),
     showFloating: vi.fn<AlertsRuntimeDeps["showFloating"]>().mockResolvedValue({ ok: true }),
     openClickStream: vi.fn<AlertsRuntimeDeps["openClickStream"]>((click, closed) => {
@@ -601,4 +602,11 @@ it.each([null, "linux"])("keeps alerts in the app on a %s desktop", async (platf
   expect(deps.showFloating).not.toHaveBeenCalled();
   expect(deps.showToast).toHaveBeenCalledOnce();
   expect(await runtime.testFloating()).toEqual({ ok: false, reason: "unsupported-platform" });
+});
+
+it("offers the system sounds of its host", async () => {
+  const { deps, start } = fixture();
+  const sounds = [{ name: "Glass", path: "/System/Library/Sounds/Glass.aiff" }];
+  deps.listSystemSounds.mockResolvedValueOnce(sounds);
+  expect(await start().listSystemSounds()).toEqual(sounds);
 });
