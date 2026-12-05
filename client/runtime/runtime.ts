@@ -37,6 +37,7 @@ export interface AlertsRuntime {
 }
 
 const SAMPLE_SETTINGS = AlertSettingsSchema.parse({});
+const FLOATING_PLATFORMS: ReadonlySet<string | null> = new Set(["win32", "darwin"]);
 export { USE_REPORT_INTERVAL_MS } from "./presence";
 
 // A daemon on another machine answers no-window, so any other failure says more about why no card showed.
@@ -88,9 +89,13 @@ class Runtime {
     return [...this.hostStatus].filter(([, status]) => status === "online").map(([id]) => id);
   }
 
+  private floatingSupported(): boolean {
+    return FLOATING_PLATFORMS.has(this.deps.desktopPlatform());
+  }
+
   private async prewarm(): Promise<void> {
     try {
-      if (this.deps.desktopPlatform() !== "win32") return;
+      if (!this.floatingSupported()) return;
       const settings = await this.deps.readSettings();
       if (!this.lifetime.signal.aborted && settings?.floatingEnabled) await this.floating.prepare();
     } catch {}
@@ -177,7 +182,7 @@ class Runtime {
       windowFocused: this.deps.isWindowFocused(),
       agentFocused:
         signal.source === "agent" && this.deps.isAgentFocused(attentionTarget(signal.event, host.hostId)),
-      floatingReady: this.deps.desktopPlatform() === "win32",
+      floatingReady: this.floatingSupported(),
       source,
     };
   }
@@ -280,7 +285,7 @@ class Runtime {
   }
 
   async testFloating(): Promise<TestOutcome> {
-    if (this.deps.desktopPlatform() !== "win32") return { ok: false, reason: "unsupported-platform" };
+    if (!this.floatingSupported()) return { ok: false, reason: "unsupported-platform" };
     const theme = this.deps.theme();
     if (!theme) return { ok: false, reason: "no-theme" };
     const settings = await this.sampleSettings();
