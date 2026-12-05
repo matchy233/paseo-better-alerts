@@ -2,11 +2,12 @@ import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
 import type { FloatingTheme } from "../../shared/alerts";
 import { CaptureTokenSchema, WindowHandleSchema, type CaptureToken, type WindowHandle } from "../../shared/ids";
-import type { FloatingCorner } from "../../shared/settings";
+import type { AlertKind, FloatingCorner } from "../../shared/settings";
 
 export interface HelperCard {
   key: string;
   activate: WindowHandle;
+  kind: AlertKind;
   glyph: string;
   badge: string;
   title: string;
