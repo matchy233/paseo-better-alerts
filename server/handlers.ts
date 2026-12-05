@@ -5,15 +5,15 @@ import {
 import type { RpcInput } from "@getpaseo/plugin";
 import { createClickHub } from "./floating/click-hub";
 import type { FloatingDriver } from "./floating/driver";
-import { toWpfColor, toWpfFontFamily } from "./floating/protocol";
+import { toWpfFontFamily } from "./floating/protocol";
 import type { ClientId } from "../shared/ids";
 
-function wpfTheme(theme: FloatingTheme): FloatingTheme | null {
-  const surface = toWpfColor(theme.surface);
-  const border = toWpfColor(theme.border);
-  const foreground = toWpfColor(theme.foreground);
-  const foregroundMuted = toWpfColor(theme.foregroundMuted);
-  const accent = toWpfColor(theme.accent);
+function helperTheme(theme: FloatingTheme, toColor: FloatingDriver["toColor"]): FloatingTheme | null {
+  const surface = toColor(theme.surface);
+  const border = toColor(theme.border);
+  const foreground = toColor(theme.foreground);
+  const foregroundMuted = toColor(theme.foregroundMuted);
+  const accent = toColor(theme.accent);
   return surface && border && foreground && foregroundMuted && accent
     ? { surface, border, foreground, foregroundMuted, accent }
     : null;
@@ -36,7 +36,7 @@ export function createAlertHandlers(driver: FloatingDriver) {
       if (!hub.hasStream(clientId)) return { ok: false, reason: "no-click-stream" };
       const activate = hub.windowFor(clientId);
       if (!activate) return { ok: false, reason: "no-window" };
-      const colors = wpfTheme(theme);
+      const colors = helperTheme(theme, driver.toColor);
       if (!colors) return { ok: false, reason: "invalid-theme" };
 
       const { id: cardId, target, kind, badge, title, body, hostLabel } = card;

@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { expect, it, vi } from "vitest";
 import { createAlertHandlers } from "../../server/handlers";
 import type { FloatingDriver, HelperCard } from "../../server/floating/driver";
+import { toHexColor, toWpfColor } from "../../server/floating/protocol";
 import type { ShowFloatingInput } from "../../shared/contracts";
 import { agentId, captureToken, clientId, hostId, windowHandle, workspaceId } from "../ids";
 
@@ -15,10 +16,11 @@ const input: ShowFloatingInput = {
   maxCards: 4,
 };
 
-function fixture(supported = true) {
+function fixture(supported = true, toColor = toWpfColor) {
   const events = new EventEmitter();
   const driver = {
     supported,
+    toColor,
     capture: vi.fn<FloatingDriver["capture"]>().mockResolvedValue({ ok: true, hwnd: windowHandle("123") }),
     show: vi.fn<FloatingDriver["show"]>().mockResolvedValue(true),
     dismiss: vi.fn(),
@@ -41,6 +43,14 @@ function fixture(supported = true) {
   }
   return { driver, events, handlers, claim, subscribe };
 }
+
+it("hands the helper colors in the format its driver asks for", async () => {
+  const { driver, handlers, claim, subscribe } = fixture(true, toHexColor);
+  subscribe();
+  await claim();
+  expect(await handlers.show(input)).toEqual({ ok: true });
+  expect(driver.show.mock.calls[0][0].colors).toEqual(input.theme);
+});
 
 it("returns the appropriate reason when a card cannot be shown", async () => {
   const unsupported = fixture(false);

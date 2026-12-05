@@ -1,3 +1,4 @@
+import { createMacDriver } from "./mac-driver";
 import { createWindowsDriver } from "./windows-driver";
 import type { CaptureToken, WindowHandle } from "../../shared/ids";
 import type { HelperCard } from "./protocol";
@@ -10,6 +11,8 @@ export type CaptureResult =
 
 export interface FloatingDriver {
   readonly supported: boolean;
+  /** A CSS color in the form the platform helper reads, or null when it cannot take it. */
+  toColor(css: string): string | null;
   capture(token: CaptureToken): Promise<CaptureResult>;
   show(card: HelperCard): Promise<boolean>;
   dismiss(key: string): void;
@@ -21,10 +24,12 @@ export interface FloatingDriver {
 
 export function createFloatingDriver(platform = process.platform): FloatingDriver {
   if (platform === "win32") return createWindowsDriver();
+  if (platform === "darwin") return createMacDriver();
 
   const noop = () => {};
   return {
     supported: false,
+    toColor: () => null,
     capture: async () => ({ ok: false, reason: "helper-failed" }),
     show: async () => false,
     dismiss: noop,

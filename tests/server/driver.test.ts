@@ -1,9 +1,11 @@
 import { EventEmitter } from "node:events";
-import { existsSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createFloatingDriver, type HelperCard } from "../../server/floating/driver";
+import { MAC_HELPER_JS } from "../../server/floating/helper-sources.generated";
+import { createMacDriver } from "../../server/floating/mac-driver";
 import { createWindowsDriver } from "../../server/floating/windows-driver";
 import type { HelperEvent } from "../../server/floating/protocol";
 import { captureToken, windowHandle } from "../ids";
@@ -14,7 +16,7 @@ const card: HelperCard = {
   corner: "bottom-right", fontFamily: "", durationMs: 6000, maxCards: 4,
 };
 
-function fixture(exitOnKill = true) {
+function fixture(exitOnKill = true, create = createWindowsDriver) {
   const children: ReturnType<typeof child>[] = [];
   function child(path: string) {
     const emitter = new EventEmitter();
@@ -23,7 +25,7 @@ function fixture(exitOnKill = true) {
     const writes: { type: string; key?: string }[] = [];
     stdin.on("data", (data: Buffer) => writes.push(JSON.parse(data.toString())));
     return Object.assign(emitter, {
-      path: dirname(path), stdin, stdout, stderr: new PassThrough(), writes,
+      script: basename(path), source: readFileSync(path, "utf8"), path: dirname(path), stdin, stdout, stderr: new PassThrough(), writes,
       kill: vi.fn(() => { if (exitOnKill) emitter.emit("exit", 1); return true; }),
       reply: (event: HelperEvent) => stdout.write(JSON.stringify(event) + "\n"),
     });
@@ -33,7 +35,7 @@ function fixture(exitOnKill = true) {
     children.push(next);
     return next;
   });
-  return { driver: createWindowsDriver(start), start, children };
+  return { driver: create(start), start, children };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -46,6 +48,40 @@ it("does nothing on unsupported platforms", async () => {
   expect(await driver.show(card)).toBe(false);
   driver.dismiss(card.key);
   await driver.dispose();
+});
+
+it("picks the driver and its color format by platform", () => {
+  const windows = createFloatingDriver("win32");
+  const mac = createFloatingDriver("darwin");
+  expect([windows.supported, mac.supported]).toEqual([true, true]);
+  expect(windows.toColor("#aBc123")).toBe("#FFaBc123");
+  expect(mac.toColor("#aBc123")).toBe("#aBc123");
+  expect(mac.toColor("rgba(0,0,0,1)")).toBeNull();
+});
+
+it("runs the macOS helper script over the same protocol and cleans up after it", async () => {
+  const { driver, children } = fixture(true, createMacDriver);
+  const click = vi.fn();
+  driver.onClick(click);
+  const captured = driver.capture(captureToken("token-01"));
+  const shown = driver.show({ ...card, activate: windowHandle("paseo-app") });
+  const [helper] = children;
+  expect(helper.script).toBe("mac-card.js");
+  expect(helper.source).toBe(MAC_HELPER_JS);
+  helper.reply({ type: "ready" });
+  await vi.advanceTimersByTimeAsync(0);
+  helper.reply({ type: "captured", token: captureToken("token-01"), hwnd: windowHandle("paseo-app") });
+  helper.reply({ type: "shown", key: "a" });
+  helper.reply({ type: "clicked", key: "a", activated: true });
+  expect(await captured).toEqual({ ok: true, hwnd: "paseo-app" });
+  expect(await shown).toBe(true);
+  expect(click).toHaveBeenCalledWith("a");
+  expect(helper.writes).toMatchObject([{ type: "capture" }, { type: "show", activate: "paseo-app" }]);
+  const done = driver.dispose();
+  helper.emit("exit", 0);
+  await done;
+  expect(helper.writes.at(-1)).toEqual({ type: "shutdown" });
+  expect(existsSync(helper.path)).toBe(false);
 });
 
 it("starts once and acknowledges captures, shows, and clicks", async () => {
