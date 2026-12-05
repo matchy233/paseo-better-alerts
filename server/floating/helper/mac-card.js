@@ -26,7 +26,8 @@ const TONES = {
 
 const cards = [];
 let lastTick = Date.now();
-let inputBuffer = "";
+let pendingBytes = $.NSMutableData.data;
+const NEWLINE = $("\n").dataUsingEncoding($.NSUTF8StringEncoding);
 
 function emit(event) {
   const line = $.NSString.alloc.initWithUTF8String(JSON.stringify(event) + "\n");
@@ -234,6 +235,10 @@ function hover(key, entered) {
   card.close.animator.alphaValue = entered ? 1 : 0;
 }
 
+function paseoRunning() {
+  return Number($.NSRunningApplication.runningApplicationsWithBundleIdentifier(PASEO_BUNDLE).count) > 0;
+}
+
 function activatePaseo() {
   const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(PASEO_BUNDLE);
   for (let i = 0; i < apps.count; i++) {
@@ -319,7 +324,9 @@ function shutdown() {
 }
 
 function handle(command) {
-  if (command.type === "capture") emit({ type: "captured", token: command.token, hwnd: "paseo-app" });
+  if (command.type === "capture") {
+    emit({ type: "captured", token: command.token, hwnd: paseoRunning() ? "paseo-app" : null });
+  }
   else if (command.type === "show") {
     try {
       show(command);
@@ -332,11 +339,18 @@ function handle(command) {
   } else if (command.type === "shutdown") shutdown();
 }
 
-function receive(text) {
-  inputBuffer += text;
-  const lines = inputBuffer.split("\n");
-  inputBuffer = lines.pop();
-  for (const line of lines) {
+// A read can end inside a multi-byte character, so bytes are kept until a full line has arrived.
+function receive(data) {
+  pendingBytes.appendData(data);
+  const end = pendingBytes.rangeOfDataOptionsRange(NEWLINE, $.NSDataSearchBackwards, $.NSMakeRange(0, pendingBytes.length));
+  if (Number(end.location) >= Number(pendingBytes.length)) return;
+  const split = Number(end.location) + 1;
+  const complete = pendingBytes.subdataWithRange($.NSMakeRange(0, split));
+  pendingBytes = $.NSMutableData.dataWithData(
+    pendingBytes.subdataWithRange($.NSMakeRange(split, Number(pendingBytes.length) - split)),
+  );
+  const text = $.NSString.alloc.initWithDataEncoding(complete, $.NSUTF8StringEncoding).js;
+  for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let command;
     try {
@@ -398,7 +412,7 @@ ObjC.registerSubclass({
           shutdown();
           return;
         }
-        receive($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding).js);
+        receive(data);
         note.object.readInBackgroundAndNotify;
       }),
     },
