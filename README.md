@@ -59,12 +59,16 @@ Where the card appears:
 
 ## Screenshots
 
-**Floating card** on the desktop while Paseo is in the background. Success, danger and warning cards stack in the corner you pick:
+**Floating card** on the desktop while Paseo is in the background. Success, danger and warning cards stack in the corner you pick. Windows on the left, macOS on the right:
 
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/floating-dark.png">
-    <img src="assets/floating-light.png" width="420" alt="Three stacked floating cards: Completed, Errored and Needs permission">
+    <img src="assets/floating-light.png" width="420" alt="Three stacked floating cards on Windows: Completed, Errored and Needs permission">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/floating-macos-dark.png">
+    <img src="assets/floating-macos-light.png" width="364" alt="The same three floating cards on macOS">
   </picture>
 </p>
 
