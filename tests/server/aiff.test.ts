@@ -16,6 +16,7 @@ function chunk(id: string, data: Buffer): Buffer {
 
 function extended(rate: number): Buffer {
   const bytes = Buffer.alloc(10);
+  if (rate === 0) return bytes;
   const exponent = Math.floor(Math.log2(rate));
   bytes.writeUInt16BE(16383 + exponent, 0);
   bytes.writeBigUInt64BE(BigInt(rate) << BigInt(63 - exponent), 2);
@@ -87,6 +88,13 @@ it("reads .aif files with other chunks, a data offset, odd lengths, and only the
 });
 
 it.each([
+  ["the lowest sample rate", { frames: 0, rate: 1 }],
+  ["the largest block and byte rate", { channels: 21845, bits: 24, rate: 65537, frames: 0 }],
+])("accepts %s a WAV header can describe", async (_name, format) => {
+  expect(await loadWav(aiff([common(format), soundData([])]))).toMatchObject({ rate: format.rate, data: [] });
+});
+
+it.each([
   ["compressed AIFC", aiff([common(), soundData([0, 0, 0, 0])], "AIFC")],
   ["another container", Buffer.from("RIFF1234WAVE")],
   ["no COMM chunk", aiff([soundData([0, 0, 0, 0])])],
@@ -99,6 +107,9 @@ it.each([
   ["no channels", aiff([common({ channels: 0 }), soundData([0, 0, 0, 0])])],
   ["a 12-bit sample size", aiff([common({ bits: 12 }), soundData([0, 0, 0, 0])])],
   ["a sample rate WAV cannot hold", aiff([common({ rate: 2 ** 33 }), soundData([0, 0, 0, 0])])],
+  ["a zero sample rate", aiff([common({ rate: 0 }), soundData([0, 0, 0, 0])])],
+  ["a block WAV cannot hold", aiff([common({ channels: 16384, bits: 32, frames: 0 }), soundData([])])],
+  ["a byte rate WAV cannot hold", aiff([common({ channels: 21845, bits: 24, rate: 65538, frames: 0 }), soundData([])])],
 ])("rejects %s", async (_name, bytes) => {
   expect(await load(bytes)).toEqual({ ok: false, error: "invalid-audio" });
 });
