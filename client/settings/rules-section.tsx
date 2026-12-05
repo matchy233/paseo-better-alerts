@@ -9,12 +9,14 @@ import {
   SettingsSelect,
   type SettingsInputHandle,
 } from "@getpaseo/plugin/client/ui";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import type { SystemSound } from "../../shared/contracts";
 import type { AlertKind, AlertRule, AlertSettings } from "../../shared/settings";
 import { KIND_LABEL } from "../labels";
 import {
   byName, providerLabel, replaceRule, ruleHint, ruleTargets, withBehavior, withSounds, type Behavior, type RuleTarget,
 } from "./rule-model";
+import { chosenPath, soundChoice } from "./system-sounds";
 
 export type RuleKind = "provider" | "project";
 type RulesKey = "providerRules" | "projectRules";
@@ -82,14 +84,17 @@ function RuleCard(props: {
   kinds: readonly AlertKind[];
   rule: AlertRule | undefined;
   error: string | null;
+  sounds: readonly SystemSound[];
   onChange(rule: AlertRule | null): void;
 }) {
-  const { target, kinds, rule, error, onChange } = props;
+  const { target, kinds, rule, error, sounds, onChange } = props;
   const inputs = useRef<Partial<Record<AlertKind, SettingsInputHandle | null>>>({});
   const behavior: Behavior = rule?.mode ?? "default";
   const saved = (kind: AlertKind) => rule?.soundPaths[kind] ?? "";
   const saveSounds = () =>
     onChange(withSounds(target, kinds, (kind) => inputs.current[kind]?.getText() ?? saved(kind)));
+  const pickSound = (picked: AlertKind, path: string) =>
+    onChange(withSounds(target, kinds, (kind) => (kind === picked ? path : saved(kind))));
 
   return (
     <SettingsCard>
@@ -103,19 +108,35 @@ function RuleCard(props: {
       />
       {behavior === "custom" && (
         <>
-          {kinds.map((kind) => (
-            <SettingsInput
-              key={`${kind}:${saved(kind)}`}
-              ref={(handle) => { inputs.current[kind] = handle; }}
-              label={KIND_LABEL[kind]}
-              placeholder="Event sound"
-              initialValue={saved(kind)}
-              onChangeText={() => {}}
-            />
-          ))}
+          {kinds.map((kind) => {
+            const choice = soundChoice(sounds, saved(kind), "Event sound");
+            return (
+              <Fragment key={kind}>
+                {sounds.length > 0 && (
+                  <SettingsSelect
+                    label={KIND_LABEL[kind]}
+                    value={choice.value}
+                    options={choice.options}
+                    onValueChange={(value) => {
+                      const path = chosenPath(value);
+                      if (path !== null) pickSound(kind, path);
+                    }}
+                  />
+                )}
+                <SettingsInput
+                  key={`${kind}:${saved(kind)}`}
+                  ref={(handle) => { inputs.current[kind] = handle; }}
+                  label={sounds.length > 0 ? `${KIND_LABEL[kind]} file` : KIND_LABEL[kind]}
+                  placeholder="Event sound"
+                  initialValue={saved(kind)}
+                  onChangeText={() => {}}
+                />
+              </Fragment>
+            );
+          })}
           <SettingsAction
             label="Use these sound files"
-            hint="Absolute paths to .wav or .mp3 files on the plugin host. Leave a box empty to use the event's sound."
+            hint="Absolute paths to .wav, .mp3, or .aiff files on the plugin host. Leave a box empty to use the event's sound."
             actionLabel="Save"
             onPress={saveSounds}
           />
@@ -129,9 +150,10 @@ export function RulesSection(props: {
   kind: RuleKind;
   values: AlertSettings;
   error: string | null;
+  sounds: readonly SystemSound[];
   save(rulesKey: RulesKey, rules: AlertSettings[RulesKey]): void;
 }) {
-  const { kind, values, error, save } = props;
+  const { kind, values, error, sounds, save } = props;
   const rulesKey = RULES_KEY[kind];
   const rules = values[rulesKey];
   const targets = useTargets(kind);
@@ -157,6 +179,7 @@ export function RulesSection(props: {
       </SettingsCard>
       {items.map((target) => (
         <RuleCard
+          sounds={sounds}
           key={target.id}
           target={target}
           kinds={RULE_KINDS[kind]}

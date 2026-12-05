@@ -3,15 +3,17 @@ import {
   SettingsCard,
   SettingsInput,
   SettingsSection,
+  SettingsSelect,
   SettingsSwitch,
   type SettingsInputHandle,
 } from "@getpaseo/plugin/client/ui";
 import { useRef, useState } from "react";
-import type { SoundError } from "../../shared/contracts";
+import type { SoundError, SystemSound } from "../../shared/contracts";
 import { ALERT_KINDS, type AlertKind, type AlertSettings } from "../../shared/settings";
 import { KIND_LABEL } from "../labels";
 import type { AlertsRuntime, SoundOutcome, TestOutcome } from "../runtime/runtime";
 import type { ErrorFor, RowKey, TabProps, Update } from "./screen";
+import { chosenPath, soundChoice, useSystemSounds } from "./system-sounds";
 import { TEST_FAILURE_TEXT } from "./text";
 
 const KIND_HINT: Record<AlertKind, string> = {
@@ -24,7 +26,7 @@ const KIND_HINT: Record<AlertKind, string> = {
 
 const SOUND_ERROR_TEXT: Record<SoundError, string> = {
   "not-absolute": "the path must be absolute",
-  "unsupported-type": "only .wav and .mp3 files are supported",
+  "unsupported-type": "only .wav, .mp3, and .aiff files are supported",
   "not-found": "the file was not found",
   "not-a-file": "the path is not a file",
   "too-large": "the file is larger than 1 MB",
@@ -53,14 +55,16 @@ function EventCard(props: {
   update: Update;
   errorFor: ErrorFor;
   runtime: AlertsRuntime;
+  sounds: readonly SystemSound[];
 }) {
-  const { kind, values, update, errorFor, runtime } = props;
+  const { kind, values, update, errorFor, runtime, sounds } = props;
   const event = values.events[kind];
   const input = useRef<SettingsInputHandle>(null);
   const [result, setResult] = useState("");
   const setEvent = (row: RowKey, change: Partial<AlertSettings["events"][AlertKind]>) =>
     update(row, { events: { ...values.events, [kind]: { ...event, ...change } } });
   const currentPath = () => input.current?.getText().trim() ?? event.soundPath;
+  const choice = soundChoice(sounds, event.soundPath, "Built-in chime");
 
   return (
     <SettingsCard>
@@ -71,11 +75,24 @@ function EventCard(props: {
         error={errorFor(`${kind}.enabled`)}
         onValueChange={(enabled) => setEvent(`${kind}.enabled`, { enabled })}
       />
+      {sounds.length > 0 && (
+        <SettingsSelect
+          label="Sound"
+          hint="A system sound, or the built-in chime. Pick a file below for anything else."
+          value={choice.value}
+          options={choice.options}
+          error={errorFor(`${kind}.soundPath`)}
+          onValueChange={(value) => {
+            const path = chosenPath(value);
+            if (path !== null) setEvent(`${kind}.soundPath`, { soundPath: path });
+          }}
+        />
+      )}
       <SettingsInput
         key={event.soundPath}
         ref={input}
         label="Sound file"
-        hint="Absolute path to a .wav or .mp3 file, up to 1 MB. Leave empty for the built-in chime."
+        hint="Absolute path to a .wav, .mp3, or .aiff file, up to 1 MB. Leave empty for the built-in chime."
         placeholder="Built-in chime"
         initialValue={event.soundPath}
         onChangeText={() => {}}
@@ -129,10 +146,11 @@ export function TestCard({ runtime }: { runtime: AlertsRuntime }) {
 }
 
 export function EventsTab({ values, update, errorFor, runtime }: TabProps) {
+  const sounds = useSystemSounds(runtime.listSystemSounds);
   return (
     <SettingsSection title="Events">
       {ALERT_KINDS.map((kind) => (
-        <EventCard key={kind} kind={kind} values={values} update={update} errorFor={errorFor} runtime={runtime} />
+        <EventCard key={kind} kind={kind} values={values} update={update} errorFor={errorFor} runtime={runtime} sounds={sounds} />
       ))}
     </SettingsSection>
   );
