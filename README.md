@@ -73,7 +73,7 @@ Where the card appears:
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/in-app-dark.png">
-    <img src="assets/in-app-light.png" alt="A Completed card in the bottom right corner of a Paseo workspace">
+    <img src="assets/in-app-light.png" alt="An Errored card in the bottom right corner of a Paseo workspace">
   </picture>
 </p>
 
@@ -91,7 +91,7 @@ Where the card appears:
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/project-rules-dark.png">
-    <img src="assets/project-rules-light.png" width="720" alt="The Projects tab with one project on custom sounds, one on cards only and one with no alerts">
+    <img src="assets/project-rules-light.png" width="648" alt="The Projects tab with one project on custom sounds, one on cards only and one with no alerts">
   </picture>
 </p>
 
