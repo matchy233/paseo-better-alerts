@@ -158,7 +158,7 @@ function buildCard(spec) {
   const textX = PAD_X + ICON + 12;
   const textW = WIDTH - textX - PAD_X;
 
-  const when = label("现在", familyFont(families, 12, false), $.NSColor.secondaryLabelColor, 1);
+  const when = label("now", familyFont(families, 12, false), $.NSColor.secondaryLabelColor, 1);
   const title = label(spec.title, bold, $.NSColor.labelColor, 1);
   const badge = label(spec.badge, bold, tone, 1);
   const host = label(spec.hostLabel ? " · " + spec.hostLabel : "", bold, $.NSColor.labelColor, 1);
