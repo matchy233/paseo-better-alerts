@@ -48,12 +48,12 @@
 | **Terminal needs input** | warning | yes | open the workspace |
 | **Terminal finished** | success | no | open the workspace |
 
-Each card shows the agent or terminal, the host, and a short preview. A terminal card shows the terminal name and its folder; a terminal with no workspace gives a card that opens nothing. Card colors follow your Paseo theme, and cards follow Paseo's UI font by default.
+Each card shows the agent or terminal, the host, and a short preview. A terminal card shows the terminal name and its folder; a terminal with no workspace gives a card that opens nothing. In-app cards take their colors from your Paseo theme. Floating cards follow the system's light or dark mode, like other notifications, and keep the status color from your Paseo theme. Cards follow Paseo's UI font by default.
 
 Where the card appears:
 
 - **Paseo focused:** inside the app.
-- **Paseo Desktop on Windows, in the background or minimized:** a floating card in a corner of the screen, laid out like a Windows 11 notification. Clicking it brings Paseo forward and opens the agent. If Windows declines to bring the window forward, the taskbar button flashes and the agent still opens.
+- **Paseo Desktop on Windows, in the background or minimized:** a floating card in a corner of the screen, laid out like a Windows 11 notification, with Paseo's icon in the header. Clicking it brings Paseo forward and opens the agent. If Windows declines to bring the window forward, the taskbar button flashes and the agent still opens.
 - **Paseo Desktop on macOS, in the background or minimized:** a floating card in a corner of the screen, laid out like a macOS notification, in Liquid Glass on macOS 26 and frosted glass on older versions. It never takes focus and shows on every Space. Clicking it brings Paseo forward and opens the agent. With several Paseo windows open, Paseo comes forward as a whole rather than the one window the alert belongs to.
 - **Browser tab in the background:** inside the app, still visible when you return to the tab.
 
