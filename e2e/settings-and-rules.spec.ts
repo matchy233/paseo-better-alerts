@@ -45,7 +45,7 @@ test("opens Better alerts settings, renders all tabs, and handles sample test ac
   // Test floating alert on web reports desktop-only guidance cleanly without crashing.
   const testFloatingRow = settingRow(page, "Test floating alert");
   await testFloatingRow.getByText("Test", { exact: true }).click();
-  await expect(page.getByText("Floating cards need Paseo Desktop on Windows.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Floating cards need Paseo Desktop on Windows or macOS.", { exact: true })).toBeVisible();
 
   // Switching through every tab renders its section cleanly.
   await page.getByRole("tab", { name: "Events", exact: true }).click();

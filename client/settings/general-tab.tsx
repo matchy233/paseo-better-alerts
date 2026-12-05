@@ -79,7 +79,7 @@ export function GeneralTab(props: TabProps) {
         <SettingsCard>
           <SettingsSwitch
             label="Show floating cards"
-            hint="Cards need Paseo Desktop on Windows and appear while the Paseo window is not focused."
+            hint="Cards need Paseo Desktop on Windows or macOS and appear while the Paseo window is not focused."
             value={values.floatingEnabled}
             error={errorFor("floatingEnabled")}
             onValueChange={(floatingEnabled) => update("floatingEnabled", { floatingEnabled })}
