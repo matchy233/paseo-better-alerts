@@ -80,6 +80,14 @@ export const loadSoundRpc = defineRpc({
   output: LoadSoundResultSchema,
 });
 
+export const SystemSoundSchema = z.object({ name: z.string(), path: z.string() });
+export type SystemSound = z.infer<typeof SystemSoundSchema>;
+export const listSystemSoundsRpc = defineRpc({
+  name: "alerts.list-system-sounds",
+  input: z.object({}),
+  output: z.object({ sounds: z.array(SystemSoundSchema) }),
+});
+
 export const presenceSubscription = defineSubscription({
   name: "alerts.presence",
   input: z.object({ clientId: ClientIdSchema }),

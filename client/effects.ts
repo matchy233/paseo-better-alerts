@@ -3,7 +3,8 @@ import { settingsRpc } from "@getpaseo/plugin";
 import type { AgentTarget } from "../shared/alerts";
 import { CaptureTokenSchema, ClientIdSchema } from "../shared/ids";
 import {
-  claimWindowRpc, electAlertRpc, floatingClicksSubscription, loadSoundRpc, presenceSubscription, reportClientRpc, showFloatingRpc,
+  claimWindowRpc, electAlertRpc, floatingClicksSubscription, listSystemSoundsRpc, loadSoundRpc, presenceSubscription, reportClientRpc,
+  showFloatingRpc,
 } from "../shared/contracts";
 import { leads } from "./runtime/peers";
 import type { AlertsRuntimeDeps } from "./runtime/ports";
@@ -68,6 +69,7 @@ export function createEffects(
     readSettings: async () => (await self.settings.read())?.values ?? null,
     loadSound: (path) =>
       client.rpc(loadSoundRpc, { path }).catch(() => ({ ok: false, error: "read-failed" }) as const),
+    listSystemSounds: () => client.rpc(listSystemSoundsRpc, {}).then(({ sounds }) => sounds).catch(() => []),
     playAudio: (input) => client.playAudio(input),
     async claimWindow() {
       const token = CaptureTokenSchema.parse(randomId("ba-"));
