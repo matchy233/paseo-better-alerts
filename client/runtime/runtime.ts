@@ -41,7 +41,7 @@ const SAMPLE_SETTINGS = AlertSettingsSchema.parse({});
 const FLOATING_PLATFORMS: ReadonlySet<string | null> = new Set(["win32", "darwin"]);
 export { USE_REPORT_INTERVAL_MS } from "./presence";
 
-// A daemon on another machine answers no-window, so any other failure says more about why no card showed.
+// A Windows daemon on another machine answers no-window, so any other failure says more about why no card showed.
 function mostUseful(failures: readonly FloatingFailure[]): FloatingFailure {
   return failures.find((failure) => failure !== "no-window") ?? "no-window";
 }
