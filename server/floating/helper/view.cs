@@ -23,7 +23,7 @@ namespace BetterAlerts
         private const double ScreenMargin = 16;
         private const double Gap = 10;
         private const double SlideOffset = 28;
-        private const double Radius = 10;
+        private const double Radius = 8;
         private const int EnterMs = 180;
         private const int ExitMs = 150;
         private const int MoveMs = 180;
@@ -249,30 +249,20 @@ namespace BetterAlerts
             face.BorderThickness = new Thickness(1);
             face.Cursor = Cursors.Hand;
 
-            Grid frame = new Grid();
-            frame.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
-            frame.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            Border stripe = new Border();
-            stripe.Background = accent;
-            stripe.CornerRadius = new CornerRadius(Radius - 1, 0, 0, Radius - 1);
-            frame.Children.Add(stripe);
-
             Grid content = new Grid();
-            content.Margin = new Thickness(12, 12, 8, 13);
+            content.Margin = new Thickness(14, 12, 8, 13);
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Grid.SetColumn(content, 1);
-            frame.Children.Add(content);
 
             Border glyph = new Border();
-            glyph.Width = 28;
-            glyph.Height = 28;
-            glyph.CornerRadius = new CornerRadius(14);
+            glyph.Width = 32;
+            glyph.Height = 32;
+            glyph.CornerRadius = new CornerRadius(16);
             glyph.Background = accent;
-            glyph.VerticalAlignment = VerticalAlignment.Top;
-            glyph.Margin = new Thickness(0, 1, 12, 0);
-            TextBlock glyphText = Text(spec.Glyph, 14, FontWeights.Bold, surface);
+            glyph.VerticalAlignment = VerticalAlignment.Center;
+            glyph.Margin = new Thickness(0, 0, 12, 0);
+            TextBlock glyphText = Text(spec.Glyph, 15, FontWeights.Bold, surface);
             glyphText.HorizontalAlignment = HorizontalAlignment.Center;
             glyphText.VerticalAlignment = VerticalAlignment.Center;
             glyph.Child = glyphText;
@@ -282,39 +272,36 @@ namespace BetterAlerts
             Grid.SetColumn(lines, 1);
             content.Children.Add(lines);
 
-            Grid header = new Grid();
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            TextBlock badge = Text(spec.Badge, 11, FontWeights.SemiBold, accent);
-            header.Children.Add(badge);
-            TextBlock host = Text(spec.HostLabel, 11, FontWeights.Normal, muted);
-            host.Margin = new Thickness(8, 0, 0, 0);
-            Grid.SetColumn(host, 1);
-            header.Children.Add(host);
-            lines.Children.Add(header);
+            lines.Children.Add(Text(spec.Title, 14, FontWeights.SemiBold, foreground));
 
-            TextBlock title = Text(spec.Title, 14, FontWeights.SemiBold, foreground);
-            title.Margin = new Thickness(0, 3, 0, 0);
-            lines.Children.Add(title);
+            TextBlock status = Text("", 13, FontWeights.SemiBold, foreground);
+            status.Margin = new Thickness(0, 1, 0, 0);
+            status.Inlines.Add(new System.Windows.Documents.Run(spec.Badge) { Foreground = accent });
+            if (!string.IsNullOrEmpty(spec.HostLabel))
+            {
+                status.Inlines.Add(new System.Windows.Documents.Run(" \u00b7 " + spec.HostLabel));
+            }
+            lines.Children.Add(status);
 
             if (!string.IsNullOrEmpty(spec.Body))
             {
-                TextBlock body = Text(spec.Body, 12.5, FontWeights.Normal, muted);
+                TextBlock body = Text(spec.Body, 13, FontWeights.Normal, muted);
                 body.TextWrapping = TextWrapping.Wrap;
                 body.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
-                body.LineHeight = 17;
-                body.MaxHeight = 34;
-                body.Margin = new Thickness(0, 3, 0, 0);
+                body.LineHeight = 18;
+                body.MaxHeight = 36;
+                body.Margin = new Thickness(0, 2, 0, 0);
                 lines.Children.Add(body);
             }
 
             Border close = BuildClose(muted, foreground, card);
+            close.Opacity = 0;
             Grid.SetColumn(close, 2);
             content.Children.Add(close);
 
-            face.Child = frame;
-            face.MouseEnter += delegate { face.BorderBrush = accent; Pause(card); };
-            face.MouseLeave += delegate { face.BorderBrush = border; Resume(card); };
+            face.Child = content;
+            face.MouseEnter += delegate { face.BorderBrush = accent; close.Opacity = 1; Pause(card); };
+            face.MouseLeave += delegate { face.BorderBrush = border; close.Opacity = 0; Resume(card); };
             face.MouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e)
             {
                 e.Handled = true;
