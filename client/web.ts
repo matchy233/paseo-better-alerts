@@ -168,11 +168,14 @@ function buildCard(request: ToastCardRequest, theme: FloatingTheme) {
   const root = element("div", {
     position: "relative",
     display: "flex",
+    alignItems: "center",
     gap: "12px",
-    padding: "12px 12px 14px 16px",
-    borderRadius: "12px",
-    border: `1px solid ${theme.border}`,
-    background: theme.surface,
+    padding: "10px 10px 12px 12px",
+    borderRadius: "8px",
+    border: `1px solid ${mix(theme.accent, 55)}`,
+    background: mix(theme.surface, 78),
+    backdropFilter: "blur(20px) saturate(160%)",
+    webkitBackdropFilter: "blur(20px) saturate(160%)",
     color: theme.foreground,
     boxShadow: `0 8px 24px ${mix(theme.foreground, 14)}, 0 1px 3px ${mix(theme.foreground, 10)}`,
     fontFamily,
@@ -190,15 +193,12 @@ function buildCard(request: ToastCardRequest, theme: FloatingTheme) {
     );
   }
   root.appendChild(
-    element("div", { position: "absolute", left: "0", top: "0", bottom: "0", width: "4px", background: theme.accent }),
-  );
-  root.appendChild(
     element(
       "div",
       {
-        flex: "0 0 28px",
-        height: "28px",
-        borderRadius: "14px",
+        flex: "0 0 32px",
+        height: "32px",
+        borderRadius: "16px",
         background: theme.accent,
         color: theme.surface,
         display: "flex",
@@ -212,37 +212,19 @@ function buildCard(request: ToastCardRequest, theme: FloatingTheme) {
     ),
   );
 
-  const text = element("div", { flex: "1 1 auto", minWidth: "0", display: "flex", flexDirection: "column", gap: "2px" });
-  const header = element("div", { display: "flex", alignItems: "baseline", gap: "8px", minWidth: "0" });
-  header.appendChild(
-    element(
-      "span",
-      { color: theme.accent, fontSize: "11px", fontWeight: "700", letterSpacing: "0.04em", textTransform: "uppercase", whiteSpace: "nowrap" },
-      card.badge,
-    ),
-  );
-  header.appendChild(
-    element(
-      "span",
-      { color: theme.foregroundMuted, fontSize: "11px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-      card.hostLabel,
-    ),
-  );
-  text.appendChild(header);
-  text.appendChild(
-    element(
-      "div",
-      { fontSize: "13px", fontWeight: "600", lineHeight: "18px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-      card.title,
-    ),
-  );
+  const line = { fontSize: "13px", lineHeight: "17px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+  const text = element("div", { flex: "1 1 auto", minWidth: "0", display: "flex", flexDirection: "column" });
+  text.appendChild(element("div", { ...line, fontWeight: "600" }, card.title));
+  const status = element("div", { ...line, fontWeight: "600" });
+  status.appendChild(element("span", { color: theme.accent }, card.badge));
+  if (card.hostLabel) status.appendChild(element("span", {}, ` · ${card.hostLabel}`));
+  text.appendChild(status);
   if (card.body) {
     text.appendChild(
       element(
         "div",
         {
-          color: theme.foregroundMuted,
-          fontSize: "12px",
+          fontSize: "13px",
           lineHeight: "17px",
           display: "-webkit-box",
           webkitBoxOrient: "vertical",
@@ -261,7 +243,7 @@ function buildCard(request: ToastCardRequest, theme: FloatingTheme) {
     {
       flex: "0 0 24px",
       height: "24px",
-      margin: "-4px -4px 0 0",
+      alignSelf: "flex-start",
       padding: "0",
       border: "none",
       borderRadius: "6px",
@@ -338,12 +320,12 @@ export function showToastCard(request: ToastCardRequest): boolean {
   countdown.onfinish = () => live.dismiss();
   root.addEventListener("pointerenter", () => {
     hovered = true;
-    root.style.borderColor = mix(theme.accent, 60);
+    root.style.borderColor = theme.accent;
     live.sync();
   });
   root.addEventListener("pointerleave", () => {
     hovered = false;
-    root.style.borderColor = theme.border;
+    root.style.borderColor = mix(theme.accent, 55);
     live.sync();
   });
   const press = () => {
