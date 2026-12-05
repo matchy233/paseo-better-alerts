@@ -328,6 +328,10 @@ function handle(command) {
     emit({ type: "captured", token: command.token, hwnd: paseoRunning() ? "paseo-app" : null });
   }
   else if (command.type === "show") {
+    if (!paseoRunning()) {
+      emit({ type: "failed", key: command.key, message: "Paseo Desktop is not running" });
+      return;
+    }
     try {
       show(command);
     } catch (error) {
