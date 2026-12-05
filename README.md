@@ -233,7 +233,7 @@ npm test
 npm run test:e2e
 ```
 
-On Windows, check that the floating card helper starts and draws a card (the check runs only on Windows):
+On Windows or macOS, check that the floating card helper starts and draws a card. On macOS, the card test needs Paseo Desktop running; without it, the check confirms that cards are declined instead:
 
 ```bash
 npm run smoke:floating
