@@ -577,3 +577,28 @@ it("prefers custom fontFamily and falls back to the host font on toast and float
   await runtime.testToast();
   expect(deps.showToast).toHaveBeenLastCalledWith(expect.objectContaining({ fontFamily: '"Segoe UI"' }));
 });
+
+it.each(["win32", "darwin"])("uses floating cards on a %s desktop", async (platform) => {
+  const { deps, start, alert } = fixture();
+  deps.desktopPlatform.mockReturnValue(platform);
+  deps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ floatingEnabled: true }));
+  const runtime = start();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(deps.claimWindow).toHaveBeenCalledOnce();
+  await alert();
+  expect(deps.showFloating).toHaveBeenCalledOnce();
+  expect(deps.showToast).not.toHaveBeenCalled();
+  expect(await runtime.testFloating()).toEqual({ ok: true });
+});
+
+it.each([null, "linux"])("keeps alerts in the app on a %s desktop", async (platform) => {
+  const { deps, start, alert } = fixture();
+  deps.desktopPlatform.mockReturnValue(platform);
+  deps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ floatingEnabled: true }));
+  const runtime = start();
+  await alert();
+  expect(deps.claimWindow).not.toHaveBeenCalled();
+  expect(deps.showFloating).not.toHaveBeenCalled();
+  expect(deps.showToast).toHaveBeenCalledOnce();
+  expect(await runtime.testFloating()).toEqual({ ok: false, reason: "unsupported-platform" });
+});
