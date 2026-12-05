@@ -62,8 +62,13 @@ export function createLineDecoder(onEvent: (event: HelperEvent) => void): (chunk
   };
 }
 
+export function toHexColor(css: string): string | null {
+  return css.length === 7 && /^#[0-9a-f]{6}$/i.test(css) ? css : null;
+}
+
 export function toWpfColor(css: string): string | null {
-  return css.length === 7 && /^#[0-9a-f]{6}$/i.test(css) ? "#FF" + css.slice(1) : null;
+  const hex = toHexColor(css);
+  return hex && "#FF" + hex.slice(1);
 }
 
 export { toWpfFontFamily } from "../../shared/font";

@@ -216,7 +216,7 @@ class HelperDriver {
   }
 }
 
-export function createHelperDriver(launch: HelperLaunch): FloatingDriver {
+export function createHelperDriver(launch: HelperLaunch): Omit<FloatingDriver, "toColor"> {
   const driver = new HelperDriver(launch);
   return {
     supported: true,
