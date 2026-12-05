@@ -17,6 +17,7 @@ namespace BetterAlerts
         public string Key, Glyph, Badge, Title, Body, HostLabel, FontFamily;
         public string Surface, Border, Foreground, ForegroundMuted, Accent;
         public string Corner;
+        public IntPtr Owner;
         public int DurationMs;
         public int MaxCards;
     }
@@ -145,9 +146,10 @@ namespace BetterAlerts
                     Accent = (string)colors["accent"],
                     Corner = (string)command["corner"],
                     DurationMs = (int)command["durationMs"],
-                    MaxCards = (int)command["maxCards"]
+                    MaxCards = (int)command["maxCards"],
+                    Owner = new IntPtr(long.Parse((string)command["activate"], CultureInfo.InvariantCulture))
                 };
-                targets.Add(key, new IntPtr(long.Parse((string)command["activate"], CultureInfo.InvariantCulture)));
+                targets.Add(key, spec.Owner);
                 cards.Show(spec);
             }
             catch (Exception error)

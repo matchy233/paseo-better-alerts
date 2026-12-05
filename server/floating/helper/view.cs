@@ -10,7 +10,8 @@ using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
@@ -18,15 +19,13 @@ namespace BetterAlerts
 {
     public sealed class CardStack
     {
-        private const double CardWidth = 360;
-        private const double ShadowPad = 14;
-        private const double ScreenMargin = 16;
-        private const double Gap = 10;
-        private const double SlideOffset = 28;
-        private const double Radius = 8;
-        private const int EnterMs = 180;
-        private const int ExitMs = 150;
-        private const int MoveMs = 180;
+        private const double CardWidth = 364;
+        private const double ScreenMargin = 12;
+        private const double Gap = 12;
+        private const double LineHeight = 19;
+        private const int EnterMs = 260;
+        private const int ExitMs = 200;
+        private const int MoveMs = 200;
 
         private readonly ICardEvents events;
         private readonly List<Card> cards = new List<Card>();
@@ -54,8 +53,7 @@ namespace BetterAlerts
                 Layout(null);
                 throw;
             }
-            Animate(card.Window, UIElement.OpacityProperty, 0, 1, EnterMs, new CubicEase { EasingMode = EasingMode.EaseOut }, null);
-            Animate(card.Window, Window.LeftProperty, card.X + SlideOffset, card.X, EnterMs, new CubicEase { EasingMode = EasingMode.EaseOut }, null);
+            Animate(card.Window, Window.LeftProperty, card.OffScreen, card.X, EnterMs, new CubicEase { EasingMode = EasingMode.EaseOut }, null);
             StartTimer(card, spec.DurationMs);
             while (cards.Count > spec.MaxCards)
             {
@@ -107,8 +105,7 @@ namespace BetterAlerts
             card.Window.IsHitTestVisible = false;
             Layout(null);
             IEasingFunction ease = new CubicEase { EasingMode = EasingMode.EaseIn };
-            Animate(card.Window, UIElement.OpacityProperty, null, 0, ExitMs, ease, null);
-            Animate(card.Window, Window.LeftProperty, null, card.X + SlideOffset, ExitMs, ease, delegate { Finish(card, reason); });
+            Animate(card.Window, Window.LeftProperty, null, card.OffScreen, ExitMs, ease, delegate { Finish(card, reason); });
         }
 
         private void Finish(Card card, string reason)
@@ -126,27 +123,28 @@ namespace BetterAlerts
         private void Layout(Card fresh)
         {
             Rect area = SystemParameters.WorkArea;
-            double x = area.Right - ScreenMargin - CardWidth - ShadowPad;
+            double x = area.Right - ScreenMargin - CardWidth;
             double fromTop = 0;
             double fromBottom = 0;
             foreach (Card card in cards)
             {
-                double visual = card.Window.Height - 2 * ShadowPad;
+                double height = card.Window.Height;
                 double y;
                 if (card.TopCorner)
                 {
-                    y = area.Top + ScreenMargin + fromTop - ShadowPad;
-                    fromTop += visual + Gap;
+                    y = area.Top + ScreenMargin + fromTop;
+                    fromTop += height + Gap;
                 }
                 else
                 {
-                    y = area.Bottom - ScreenMargin - fromBottom - visual - ShadowPad;
-                    fromBottom += visual + Gap;
+                    y = area.Bottom - ScreenMargin - fromBottom - height;
+                    fromBottom += height + Gap;
                 }
                 card.X = x;
+                card.OffScreen = area.Right;
                 if (card == fresh)
                 {
-                    card.Window.Left = x + SlideOffset;
+                    card.Window.Left = card.OffScreen;
                     card.Window.Top = y;
                 }
                 else
@@ -197,142 +195,150 @@ namespace BetterAlerts
 
         private Window BuildWindow(CardSpec spec, Card card)
         {
+            Look look = Look.FromSystem();
             Window window = new Window();
             window.Title = "";
-            window.WindowStyle = WindowStyle.None;
-            window.AllowsTransparency = true;
-            window.Background = Brushes.Transparent;
+            window.WindowStyle = WindowStyle.SingleBorderWindow;
             window.ResizeMode = ResizeMode.NoResize;
+            window.Background = look.Surface;
             window.ShowActivated = false;
             window.ShowInTaskbar = false;
             window.Topmost = true;
             window.Focusable = false;
             window.WindowStartupLocation = WindowStartupLocation.Manual;
-            window.Opacity = 0;
             window.Language = ResolveLanguage();
             window.FontFamily = ResolveFontFamily(spec.FontFamily);
-            TextOptions.SetTextFormattingMode(window, TextFormattingMode.Display);
-            window.SourceInitialized += delegate { Native.MakeNoActivate(window); };
+            WindowChrome.SetWindowChrome(window, new WindowChrome {
+                CaptionHeight = 0,
+                ResizeBorderThickness = new Thickness(0),
+                GlassFrameThickness = new Thickness(-1),
+                CornerRadius = new CornerRadius(0),
+                UseAeroCaptionButtons = false
+            });
+            window.SourceInitialized += delegate { Native.Decorate(window, look.Dark); };
             window.ContentRendered += delegate { events.Shown(card.Key); };
 
-            FrameworkElement root = BuildCard(spec, card);
+            FrameworkElement root = BuildCard(spec, card, look);
             window.Content = root;
-            window.Width = CardWidth + 2 * ShadowPad;
-            root.Measure(new Size(window.Width, double.PositiveInfinity));
+            window.Width = CardWidth;
+            root.Measure(new Size(CardWidth, double.PositiveInfinity));
             window.Height = Math.Ceiling(root.DesiredSize.Height);
             return window;
         }
 
-        private FrameworkElement BuildCard(CardSpec spec, Card card)
+        private FrameworkElement BuildCard(CardSpec spec, Card card, Look look)
         {
-            Brush surface = Paint(spec.Surface);
-            Brush border = Paint(spec.Border);
-            Brush foreground = Paint(spec.Foreground);
-            Brush muted = Paint(spec.ForegroundMuted);
             Brush accent = Paint(spec.Accent);
 
-            Border shadow = new Border();
-            shadow.CornerRadius = new CornerRadius(Radius);
-            shadow.Background = surface;
-            DropShadowEffect effect = new DropShadowEffect();
-            effect.Color = Colors.Black;
-            effect.BlurRadius = 16;
-            effect.ShadowDepth = 3;
-            effect.Direction = 270;
-            effect.Opacity = 0.3;
-            shadow.Effect = effect;
-
-            Border face = new Border();
-            face.CornerRadius = new CornerRadius(Radius);
-            face.Background = surface;
-            face.BorderBrush = border;
-            face.BorderThickness = new Thickness(1);
-            face.Cursor = Cursors.Hand;
-
-            Grid content = new Grid();
-            content.Margin = new Thickness(14, 12, 8, 13);
-            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            Border glyph = new Border();
-            glyph.Width = 32;
-            glyph.Height = 32;
-            glyph.CornerRadius = new CornerRadius(16);
-            glyph.Background = accent;
-            glyph.VerticalAlignment = VerticalAlignment.Center;
-            glyph.Margin = new Thickness(0, 0, 12, 0);
-            TextBlock glyphText = Text(spec.Glyph, 15, FontWeights.Bold, surface);
-            glyphText.HorizontalAlignment = HorizontalAlignment.Center;
-            glyphText.VerticalAlignment = VerticalAlignment.Center;
-            glyph.Child = glyphText;
-            content.Children.Add(glyph);
-
             StackPanel lines = new StackPanel();
-            Grid.SetColumn(lines, 1);
-            content.Children.Add(lines);
+            lines.Children.Add(BuildHeader(spec, card, look, accent));
 
-            lines.Children.Add(Text(spec.Title, 14, FontWeights.SemiBold, foreground));
+            StackPanel message = new StackPanel();
+            message.Margin = new Thickness(16, 10, 16, 16);
+            lines.Children.Add(message);
 
-            TextBlock status = Text("", 13, FontWeights.SemiBold, foreground);
-            status.Margin = new Thickness(0, 1, 0, 0);
-            status.Inlines.Add(new System.Windows.Documents.Run(spec.Badge) { Foreground = accent });
+            message.Children.Add(Line(spec.Title, look.Primary));
+
+            TextBlock status = Line("", look.Secondary);
+            status.Inlines.Add(new System.Windows.Documents.Run(spec.Badge) { Foreground = accent, FontWeight = FontWeights.SemiBold });
             if (!string.IsNullOrEmpty(spec.HostLabel))
             {
-                status.Inlines.Add(new System.Windows.Documents.Run(" \u00b7 " + spec.HostLabel));
+                status.Inlines.Add(new System.Windows.Documents.Run(" · " + spec.HostLabel));
             }
-            lines.Children.Add(status);
+            message.Children.Add(status);
 
             if (!string.IsNullOrEmpty(spec.Body))
             {
-                TextBlock body = Text(spec.Body, 13, FontWeights.Normal, muted);
+                TextBlock body = Line(spec.Body, look.Secondary);
                 body.TextWrapping = TextWrapping.Wrap;
-                body.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
-                body.LineHeight = 18;
-                body.MaxHeight = 36;
-                body.Margin = new Thickness(0, 2, 0, 0);
-                lines.Children.Add(body);
+                body.MaxHeight = 2 * LineHeight;
+                message.Children.Add(body);
             }
 
-            Border close = BuildClose(muted, foreground, card);
-            close.Opacity = 0;
-            Grid.SetColumn(close, 2);
-            content.Children.Add(close);
+            Border ring = new Border();
+            ring.CornerRadius = new CornerRadius(look.Radius);
+            ring.BorderThickness = new Thickness(2);
+            ring.BorderBrush = Brushes.Transparent;
+            ring.IsHitTestVisible = false;
 
-            face.Child = content;
-            face.MouseEnter += delegate { face.BorderBrush = accent; close.Opacity = 1; Pause(card); };
-            face.MouseLeave += delegate { face.BorderBrush = border; close.Opacity = 0; Resume(card); };
-            face.MouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e)
+            Grid root = new Grid();
+            root.Background = Brushes.Transparent;
+            root.Cursor = Cursors.Hand;
+            root.Children.Add(lines);
+            root.Children.Add(ring);
+            root.MouseEnter += delegate { root.Background = look.HoverFill; ring.BorderBrush = accent; Pause(card); };
+            root.MouseLeave += delegate { root.Background = Brushes.Transparent; ring.BorderBrush = Brushes.Transparent; Resume(card); };
+            root.MouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e)
             {
                 e.Handled = true;
                 events.Clicked(card.Key);
             };
-
-            Grid root = new Grid();
-            root.Margin = new Thickness(ShadowPad);
-            root.Children.Add(shadow);
-            root.Children.Add(face);
             return root;
         }
 
-        private Border BuildClose(Brush idle, Brush hover, Card card)
+        private FrameworkElement BuildHeader(CardSpec spec, Card card, Look look, Brush accent)
+        {
+            Grid header = new Grid();
+            header.Margin = new Thickness(16, 6, 8, 0);
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            FrameworkElement icon = BuildIcon(spec, accent, look);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            icon.Margin = new Thickness(0, 0, 8, 0);
+            header.Children.Add(icon);
+
+            TextBlock app = Text("Paseo", 12, FontWeights.Normal, look.Primary);
+            app.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(app, 1);
+            header.Children.Add(app);
+
+            Border close = BuildClose(look, card);
+            Grid.SetColumn(close, 2);
+            header.Children.Add(close);
+            return header;
+        }
+
+        private static FrameworkElement BuildIcon(CardSpec spec, Brush accent, Look look)
+        {
+            ImageSource owner = Native.WindowIcon(spec.Owner);
+            if (owner != null)
+            {
+                Image image = new Image();
+                image.Source = owner;
+                image.Width = 16;
+                image.Height = 16;
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                return image;
+            }
+            Border glyph = new Border();
+            glyph.Width = 16;
+            glyph.Height = 16;
+            glyph.CornerRadius = new CornerRadius(4);
+            glyph.Background = accent;
+            TextBlock mark = Text(spec.Glyph, 10, FontWeights.Bold, look.Surface);
+            mark.HorizontalAlignment = HorizontalAlignment.Center;
+            mark.VerticalAlignment = VerticalAlignment.Center;
+            glyph.Child = mark;
+            return glyph;
+        }
+
+        private Border BuildClose(Look look, Card card)
         {
             Border close = new Border();
-            close.Width = 24;
-            close.Height = 24;
-            close.CornerRadius = new CornerRadius(6);
+            close.Width = 32;
+            close.Height = 32;
+            close.CornerRadius = new CornerRadius(4);
             close.Background = Brushes.Transparent;
-            close.VerticalAlignment = VerticalAlignment.Top;
-            close.Margin = new Thickness(8, -4, 0, 0);
             close.Cursor = Cursors.Arrow;
-            TextBlock mark = Text("", 10, FontWeights.Normal, idle);
-            mark.FontFamily = new FontFamily("Segoe MDL2 Assets");
+            TextBlock mark = Text("", 10, FontWeights.Normal, look.Secondary);
+            mark.FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
             mark.HorizontalAlignment = HorizontalAlignment.Center;
             mark.VerticalAlignment = VerticalAlignment.Center;
             close.Child = mark;
-            SolidColorBrush hoverFill = new SolidColorBrush(Color.FromArgb(0x26, 0x80, 0x80, 0x80));
-            close.MouseEnter += delegate { mark.Foreground = hover; close.Background = hoverFill; };
-            close.MouseLeave += delegate { mark.Foreground = idle; close.Background = Brushes.Transparent; };
+            close.MouseEnter += delegate { mark.Foreground = look.Primary; close.Background = look.HoverFill; };
+            close.MouseLeave += delegate { mark.Foreground = look.Secondary; close.Background = Brushes.Transparent; };
             close.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) { e.Handled = true; };
             close.MouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e)
             {
@@ -340,6 +346,14 @@ namespace BetterAlerts
                 Dismiss(card.Key, "close");
             };
             return close;
+        }
+
+        private static TextBlock Line(string value, Brush brush)
+        {
+            TextBlock text = Text(value, 14, FontWeights.Normal, brush);
+            text.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+            text.LineHeight = LineHeight;
+            return text;
         }
 
         private static TextBlock Text(string value, double size, FontWeight weight, Brush brush)
@@ -362,7 +376,7 @@ namespace BetterAlerts
 
         private static FontFamily ResolveFontFamily(string custom)
         {
-            FontFamily fallback = SystemFonts.MessageFontFamily;
+            FontFamily fallback = new FontFamily("Segoe UI Variable Text, " + SystemFonts.MessageFontFamily.Source);
             if (string.IsNullOrWhiteSpace(custom))
             {
                 return fallback;
@@ -429,6 +443,7 @@ namespace BetterAlerts
             public readonly DispatcherTimer Timer = new DispatcherTimer();
             public Window Window;
             public double X;
+            public double OffScreen;
             public TimeSpan Remaining;
             public DateTime StartedAt;
             public string Reason;
@@ -441,9 +456,77 @@ namespace BetterAlerts
             }
         }
 
+        private sealed class Look
+        {
+            public bool Dark;
+            public double Radius;
+            public Brush Surface;
+            public Brush Primary;
+            public Brush Secondary;
+            public Brush HoverFill;
+
+            public static Look FromSystem()
+            {
+                bool dark = ReadDword(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 1) == 0;
+                int build = WindowsBuild();
+                return new Look {
+                    Dark = dark,
+                    Radius = build >= 22000 ? 8 : 0,
+                    Surface = Paint(dark ? "#FF2C2C2C" : "#FFF7F7F7"),
+                    Primary = Paint(dark ? "#FFFFFFFF" : "#E4000000"),
+                    Secondary = Paint(dark ? "#C5FFFFFF" : "#9E000000"),
+                    HoverFill = Paint(dark ? "#17FFFFFF" : "#0F000000")
+                };
+            }
+
+            private static int ReadDword(RegistryKey root, string path, string name, int fallback)
+            {
+                try
+                {
+                    using (RegistryKey key = root.OpenSubKey(path))
+                    {
+                        object value = key == null ? null : key.GetValue(name);
+                        return value is int ? (int)value : fallback;
+                    }
+                }
+                catch
+                {
+                    return fallback;
+                }
+            }
+
+            private static int WindowsBuild()
+            {
+                try
+                {
+                    using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                    {
+                        int build;
+                        string value = key == null ? null : key.GetValue("CurrentBuildNumber") as string;
+                        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out build) ? build : 0;
+                    }
+                }
+                catch
+                {
+                    return 0;
+                }
+            }
+        }
+
         private static class Native
         {
+            private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+            private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+            private const int DWMWCP_ROUND = 2;
+            private const uint WM_GETICON = 0x007F;
+            private const uint SMTO_ABORTIFHUNG = 0x0002;
+            private const int ICON_BIG = 1;
+            private const int ICON_SMALL2 = 2;
+            private const int GCLP_HICON = -14;
+            private const int GCLP_HICONSM = -34;
+            private const int GWL_STYLE = -16;
             private const int GWL_EXSTYLE = -20;
+            private const int WS_SYSMENU = 0x00080000;
             private const int WS_EX_TOPMOST = 0x00000008;
             private const int WS_EX_TOOLWINDOW = 0x00000080;
             private const int WS_EX_NOACTIVATE = 0x08000000;
@@ -454,11 +537,69 @@ namespace BetterAlerts
             [DllImport("user32.dll", SetLastError = true)]
             private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
-            public static void MakeNoActivate(Window window)
+            [DllImport("dwmapi.dll")]
+            private static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);
+
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+            private static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+
+            [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")]
+            private static extern IntPtr GetClassLongPtr64(IntPtr hWnd, int index);
+
+            [DllImport("user32.dll", EntryPoint = "GetClassLongW")]
+            private static extern uint GetClassLong32(IntPtr hWnd, int index);
+
+            public static void Decorate(Window window, bool dark)
             {
                 IntPtr hwnd = new WindowInteropHelper(window).Handle;
+                SetWindowLong(hwnd, GWL_STYLE, GetWindowLong(hwnd, GWL_STYLE) & ~WS_SYSMENU);
                 int style = GetWindowLong(hwnd, GWL_EXSTYLE);
                 SetWindowLong(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
+                SetAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, dark ? 1 : 0);
+                SetAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
+            }
+
+            public static ImageSource WindowIcon(IntPtr hwnd)
+            {
+                if (hwnd == IntPtr.Zero)
+                {
+                    return null;
+                }
+                IntPtr icon = MessageIcon(hwnd, ICON_BIG);
+                if (icon == IntPtr.Zero) icon = MessageIcon(hwnd, ICON_SMALL2);
+                if (icon == IntPtr.Zero) icon = ClassIcon(hwnd, GCLP_HICON);
+                if (icon == IntPtr.Zero) icon = ClassIcon(hwnd, GCLP_HICONSM);
+                if (icon == IntPtr.Zero)
+                {
+                    return null;
+                }
+                try
+                {
+                    BitmapSource bitmap = Imaging.CreateBitmapSourceFromHIcon(icon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                    bitmap.Freeze();
+                    return bitmap;
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+
+            private static void SetAttribute(IntPtr hwnd, int attribute, int value)
+            {
+                DwmSetWindowAttribute(hwnd, attribute, ref value, sizeof(int));
+            }
+
+            private static IntPtr MessageIcon(IntPtr hwnd, int kind)
+            {
+                IntPtr icon;
+                SendMessageTimeout(hwnd, WM_GETICON, new IntPtr(kind), IntPtr.Zero, SMTO_ABORTIFHUNG, 200, out icon);
+                return icon;
+            }
+
+            private static IntPtr ClassIcon(IntPtr hwnd, int index)
+            {
+                return IntPtr.Size == 8 ? GetClassLongPtr64(hwnd, index) : new IntPtr(GetClassLong32(hwnd, index));
             }
         }
     }
