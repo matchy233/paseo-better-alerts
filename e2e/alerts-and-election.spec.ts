@@ -98,7 +98,7 @@ test("mutes and unmutes alerts via Command Center and suppresses cards while mut
 
   // Command Center Test floating alert on web surfaces guidance toast rather than crashing.
   await runCommandCenterAction(page, "Test floating alert");
-  await expect(page.getByText("Floating cards need Paseo Desktop on Windows.", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Floating cards need Paseo Desktop on Windows or macOS.", { exact: true }).first()).toBeVisible();
 
   expect(session.pageErrors).toEqual([]);
 });
