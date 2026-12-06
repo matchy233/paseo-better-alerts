@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ATTENTION_EVENT, TERMINAL_ATTENTION_EVENT } from "../../../client/runtime/attention";
 import type { FloatingFailure } from "../../../shared/contracts";
 import type { AttentionApi, AttentionObserver } from "../../../client/runtime/observer";
+import { claimLocalWindow, type LocalClaimPort } from "../../../client/runtime/local-claim";
 import { createAlertsRuntime, USE_REPORT_INTERVAL_MS, type AlertsRuntime, type AlertsRuntimeDeps } from "../../../client/runtime/runtime";
 import { AlertSettingsSchema } from "../../../shared/settings";
 import { agentId, clientId, hostId, workspaceId } from "../../ids";
@@ -69,7 +70,7 @@ function fixture() {
     }),
     isLeader: vi.fn(() => true),
     rankChanged: vi.fn(),
-    floatingPeers: vi.fn(() => []),
+    floatingPeers: vi.fn<AlertsRuntimeDeps["floatingPeers"]>(() => []),
   } satisfies AlertsRuntimeDeps;
   function start() {
     const runtime = createAlertsRuntime(deps);
@@ -609,4 +610,39 @@ it("offers the system sounds of its host", async () => {
   const sounds = [{ name: "Glass", path: "/System/Library/Sounds/Glass.aiff" }];
   deps.listSystemSounds.mockResolvedValueOnce(sounds);
   expect(await start().listSystemSounds()).toEqual(sounds);
+});
+
+function macClaim(own: string | null, daemon: string | null): AlertsRuntimeDeps["claimWindow"] {
+  const port: LocalClaimPort = {
+    desktopPlatform: () => "darwin",
+    desktopDaemonId: async () => own,
+    serverDaemonId: async () => daemon,
+    claim: async () => ({ ok: true }),
+  };
+  return () => claimLocalWindow(port);
+}
+
+it("shows a macOS card on the peer window whose daemon is on this machine, not on the daemon of another Mac", async () => {
+  const { deps, start, alert } = fixture();
+  deps.desktopPlatform.mockReturnValue("darwin");
+  deps.claimWindow.mockImplementation(macClaim("srv_a", "srv_b"));
+  const peer = { showFloating: vi.fn().mockResolvedValue(null) };
+  deps.floatingPeers.mockReturnValue([peer]);
+  start();
+  await alert();
+  expect(deps.showFloating).not.toHaveBeenCalled();
+  expect(peer.showFloating).toHaveBeenCalledOnce();
+  expect(deps.showToast).not.toHaveBeenCalled();
+});
+
+it("falls back to the in-app card when no window's daemon is on this machine", async () => {
+  const { deps, start, alert } = fixture();
+  deps.desktopPlatform.mockReturnValue("darwin");
+  deps.claimWindow.mockImplementation(macClaim("srv_a", "srv_b"));
+  const peer = { showFloating: vi.fn().mockResolvedValue("no-window") };
+  deps.floatingPeers.mockReturnValue([peer]);
+  start();
+  await alert();
+  expect(deps.showFloating).not.toHaveBeenCalled();
+  expect(deps.showToast).toHaveBeenCalledOnce();
 });

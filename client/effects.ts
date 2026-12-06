@@ -3,9 +3,10 @@ import { settingsRpc } from "@getpaseo/plugin";
 import type { AgentTarget } from "../shared/alerts";
 import { CaptureTokenSchema, ClientIdSchema } from "../shared/ids";
 import {
-  claimWindowRpc, electAlertRpc, floatingClicksSubscription, listSystemSoundsRpc, loadSoundRpc, presenceSubscription, reportClientRpc,
+  claimWindowRpc, daemonIdRpc, electAlertRpc, floatingClicksSubscription, listSystemSoundsRpc, loadSoundRpc, presenceSubscription, reportClientRpc,
   showFloatingRpc,
 } from "../shared/contracts";
+import { claimLocalWindow } from "./runtime/local-claim";
 import { leads } from "./runtime/peers";
 import type { AlertsRuntimeDeps } from "./runtime/ports";
 import type { AlertsRuntime } from "./runtime/runtime";
@@ -13,7 +14,7 @@ import type { SettingsStore } from "./runtime/settings-sync";
 import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
 import type { MountedWindow } from "./mounted-window";
-import { desktopPlatform, hostFontFamily, isWindowFocused, markWindowTitle, onWindowUse, showToastCard } from "./web";
+import { desktopDaemonServerId, desktopPlatform, hostFontFamily, isWindowFocused, markWindowTitle, onWindowUse, showToastCard } from "./web";
 import { composerFor, floatingPeers, isAgentFocused, type AlertsWindow, type WindowPeer } from "./window";
 
 const randomId = (prefix: string) =>
@@ -71,17 +72,23 @@ export function createEffects(
       client.rpc(loadSoundRpc, { path }).catch(() => ({ ok: false, error: "read-failed" }) as const),
     listSystemSounds: () => client.rpc(listSystemSoundsRpc, {}).then(({ sounds }) => sounds).catch(() => []),
     playAudio: (input) => client.playAudio(input),
-    async claimWindow() {
-      const token = CaptureTokenSchema.parse(randomId("ba-"));
-      const restore = markWindowTitle(token);
-      try {
-        return await client.rpc(claimWindowRpc, { clientId, token });
-      } catch {
-        return { ok: false, reason: "helper-failed" } as const;
-      } finally {
-        restore();
-      }
-    },
+    claimWindow: () =>
+      claimLocalWindow({
+        desktopPlatform,
+        desktopDaemonId: desktopDaemonServerId,
+        serverDaemonId: () => client.rpc(daemonIdRpc, {}).then(({ serverId }) => serverId),
+        async claim() {
+          const token = CaptureTokenSchema.parse(randomId("ba-"));
+          const restore = markWindowTitle(token);
+          try {
+            return await client.rpc(claimWindowRpc, { clientId, token });
+          } catch {
+            return { ok: false, reason: "helper-failed" } as const;
+          } finally {
+            restore();
+          }
+        },
+      }),
     showFloating: (input) =>
       client.rpc(showFloatingRpc, input).catch(() => ({ ok: false, reason: "helper-failed" }) as const),
     openClickStream(onClick, onClosed) {

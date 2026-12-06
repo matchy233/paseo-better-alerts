@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import { z } from "zod";
 import { ALERT_GLYPH, type FloatingTheme } from "../shared/alerts";
 import { toCssFontFamily } from "../shared/font";
 import type { ToastCardRequest } from "./runtime/ports";
@@ -47,7 +48,7 @@ declare const document: DomEventTarget & {
   createElement(tag: string): DomElement;
 };
 declare const window: DomEventTarget & {
-  paseoDesktop?: { platform?: string };
+  paseoDesktop?: { platform?: string; invoke?(command: string): Promise<unknown> };
   matchMedia(query: string): { matches: boolean };
   getComputedStyle?(element: DomElement): DomCssStyle;
 };
@@ -74,6 +75,19 @@ export function hostFontFamily(): string | null {
 export function desktopPlatform(): string | null {
   if (!isWeb()) return null;
   return window.paseoDesktop?.platform ?? null;
+}
+
+const DesktopDaemonStatusSchema = z.object({ serverId: z.string().min(1) });
+
+export async function desktopDaemonServerId(): Promise<string | null> {
+  if (!isWeb()) return null;
+  try {
+    const status = await window.paseoDesktop?.invoke?.("desktop_daemon_status");
+    const parsed = DesktopDaemonStatusSchema.safeParse(status);
+    return parsed.success ? parsed.data.serverId : null;
+  } catch {
+    return null;
+  }
 }
 
 export function isWindowFocused(): boolean {
