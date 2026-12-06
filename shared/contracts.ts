@@ -113,3 +113,9 @@ export const electAlertRpc = defineRpc({
   input: ElectAlertInputSchema,
   output: z.object({ alert: z.boolean() }),
 });
+
+export const daemonIdRpc = defineRpc({
+  name: "alerts.daemon-id",
+  input: z.object({}),
+  output: z.object({ serverId: z.string().min(1).nullable() }),
+});

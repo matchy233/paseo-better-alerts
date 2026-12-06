@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import {
-  FloatingClickSchema, claimWindowRpc, electAlertRpc, floatingClicksSubscription, listSystemSoundsRpc, loadSoundRpc,
+  FloatingClickSchema, claimWindowRpc, daemonIdRpc, electAlertRpc, floatingClicksSubscription, listSystemSoundsRpc, loadSoundRpc,
   presenceSubscription, reportClientRpc, showFloatingRpc,
 } from "../../shared/contracts";
 
@@ -55,4 +55,13 @@ it("defines the election contracts", () => {
   expect(reportClientRpc.input.safeParse({ clientId: "", used: false, hostIds: [] }).success).toBe(false);
   expect(electAlertRpc.input.safeParse({ clientId: "c", hostId: "" }).success).toBe(false);
   expect(electAlertRpc.input.parse({ clientId: "c", hostId: "h" })).toEqual({ clientId: "c", hostId: "h" });
+});
+
+it("reports the plugin server's daemon id, or null when it cannot be read", () => {
+  expect(daemonIdRpc.name).toBe("alerts.daemon-id");
+  expect(daemonIdRpc.input.parse({})).toEqual({});
+  expect(daemonIdRpc.output.parse({ serverId: "srv_abc" })).toEqual({ serverId: "srv_abc" });
+  expect(daemonIdRpc.output.parse({ serverId: null })).toEqual({ serverId: null });
+  expect(daemonIdRpc.output.safeParse({ serverId: "" }).success).toBe(false);
+  expect(daemonIdRpc.output.safeParse({}).success).toBe(false);
 });
