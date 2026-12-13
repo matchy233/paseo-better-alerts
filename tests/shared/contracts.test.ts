@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import {
-  FloatingClickSchema, claimWindowRpc, daemonIdRpc, electAlertRpc, floatingClicksSubscription, listSystemSoundsRpc, loadSoundRpc,
+  FloatingClickSchema, claimWindowRpc, electAlertRpc, floatingClicksSubscription, listSystemSoundsRpc, loadSoundRpc,
   presenceSubscription, reportClientRpc, showFloatingRpc,
 } from "../../shared/contracts";
 
@@ -10,7 +10,7 @@ it("defines all alert names and parses the inputs, including a test card with no
   const theme = { surface: "", border: "", foreground: "", foregroundMuted: "", accent: "" };
   const show = { clientId, card, theme, corner: "bottom-right", fontFamily: "", durationMs: 6000, maxCards: 4 };
   for (const [contract, name, input] of [
-    [claimWindowRpc, "alerts.claim-window", { clientId, token: "test-token" }],
+    [claimWindowRpc, "alerts.claim-window", { clientId, token: "test-token", desktopDaemonId: null }],
     [showFloatingRpc, "alerts.show-floating", show],
     [floatingClicksSubscription, "alerts.floating-clicks", { clientId }],
     [loadSoundRpc, "alerts.load-sound", { path: "sound.wav" }],
@@ -55,13 +55,4 @@ it("defines the election contracts", () => {
   expect(reportClientRpc.input.safeParse({ clientId: "", used: false, hostIds: [] }).success).toBe(false);
   expect(electAlertRpc.input.safeParse({ clientId: "c", hostId: "" }).success).toBe(false);
   expect(electAlertRpc.input.parse({ clientId: "c", hostId: "h" })).toEqual({ clientId: "c", hostId: "h" });
-});
-
-it("reports the plugin server's daemon id, or null when it cannot be read", () => {
-  expect(daemonIdRpc.name).toBe("alerts.daemon-id");
-  expect(daemonIdRpc.input.parse({})).toEqual({});
-  expect(daemonIdRpc.output.parse({ serverId: "srv_abc" })).toEqual({ serverId: "srv_abc" });
-  expect(daemonIdRpc.output.parse({ serverId: null })).toEqual({ serverId: null });
-  expect(daemonIdRpc.output.safeParse({ serverId: "" }).success).toBe(false);
-  expect(daemonIdRpc.output.safeParse({}).success).toBe(false);
 });

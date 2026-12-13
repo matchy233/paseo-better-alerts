@@ -3,10 +3,9 @@ import { settingsRpc } from "@getpaseo/plugin";
 import type { AgentTarget } from "../shared/alerts";
 import { CaptureTokenSchema, ClientIdSchema } from "../shared/ids";
 import {
-  claimWindowRpc, daemonIdRpc, electAlertRpc, floatingClicksSubscription, listSystemSoundsRpc, loadSoundRpc, presenceSubscription, reportClientRpc,
+  claimWindowRpc, electAlertRpc, floatingClicksSubscription, listSystemSoundsRpc, loadSoundRpc, presenceSubscription, reportClientRpc,
   showFloatingRpc,
 } from "../shared/contracts";
-import { claimLocalWindow } from "./runtime/local-claim";
 import { leads } from "./runtime/peers";
 import type { AlertsRuntimeDeps } from "./runtime/ports";
 import type { AlertsRuntime } from "./runtime/runtime";
@@ -72,23 +71,18 @@ export function createEffects(
       client.rpc(loadSoundRpc, { path }).catch(() => ({ ok: false, error: "read-failed" }) as const),
     listSystemSounds: () => client.rpc(listSystemSoundsRpc, {}).then(({ sounds }) => sounds).catch(() => []),
     playAudio: (input) => client.playAudio(input),
-    claimWindow: () =>
-      claimLocalWindow({
-        desktopPlatform,
-        desktopDaemonId: desktopDaemonServerId,
-        serverDaemonId: () => client.rpc(daemonIdRpc, {}).then(({ serverId }) => serverId),
-        async claim() {
-          const token = CaptureTokenSchema.parse(randomId("ba-"));
-          const restore = markWindowTitle(token);
-          try {
-            return await client.rpc(claimWindowRpc, { clientId, token });
-          } catch {
-            return { ok: false, reason: "helper-failed" } as const;
-          } finally {
-            restore();
-          }
-        },
-      }),
+    async claimWindow() {
+      const desktopDaemonId = await desktopDaemonServerId();
+      const token = CaptureTokenSchema.parse(randomId("ba-"));
+      const restore = markWindowTitle(token);
+      try {
+        return await client.rpc(claimWindowRpc, { clientId, token, desktopDaemonId });
+      } catch {
+        return { ok: false, reason: "helper-failed" } as const;
+      } finally {
+        restore();
+      }
+    },
     showFloating: (input) =>
       client.rpc(showFloatingRpc, input).catch(() => ({ ok: false, reason: "helper-failed" }) as const),
     openClickStream(onClick, onClosed) {

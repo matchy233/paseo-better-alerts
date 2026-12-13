@@ -22,5 +22,5 @@ export function createWindowsDriver(spawn: (script: string) => HelperChild = spa
     writeFileSync(script, HELPER_PS1);
     return spawn(script);
   });
-  return { ...driver, toColor: toWpfColor };
+  return { ...driver, toColor: toWpfColor, capture: ({ token }) => driver.capture(token) };
 }

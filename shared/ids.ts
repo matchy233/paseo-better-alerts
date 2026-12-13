@@ -20,3 +20,6 @@ export type WindowHandle = z.infer<typeof WindowHandleSchema>;
 
 export const CaptureTokenSchema = z.string().min(8).brand<"CaptureToken">();
 export type CaptureToken = z.infer<typeof CaptureTokenSchema>;
+
+export const DaemonServerIdSchema = z.string().min(1).brand<"DaemonServerId">();
+export type DaemonServerId = z.infer<typeof DaemonServerIdSchema>;

@@ -34,7 +34,7 @@ function fixture(supported = true, toColor = toWpfColor) {
     return () => { events.off(name, handle); };
   }
   const handlers = createAlertHandlers(driver);
-  const claim = (id = input.clientId) => handlers.claim({ clientId: id, token: captureToken("test-token") });
+  const claim = (id = input.clientId) => handlers.claim({ clientId: id, token: captureToken("test-token"), desktopDaemonId: null });
   function subscribe(id = input.clientId) {
     const controller = new AbortController();
     const push = vi.fn().mockResolvedValue(undefined);

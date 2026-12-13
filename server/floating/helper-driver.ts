@@ -60,7 +60,7 @@ function exitedWithin(session: Session, ms: number): Promise<boolean> {
   return result.promise;
 }
 
-class HelperDriver {
+class HelperSessions {
   readonly clicks = new Set<(key: string) => void>();
   readonly dismissals = new Set<(key: string) => void>();
   readonly exits = new Set<() => void>();
@@ -216,8 +216,12 @@ class HelperDriver {
   }
 }
 
-export function createHelperDriver(launch: HelperLaunch): Omit<FloatingDriver, "toColor"> {
-  const driver = new HelperDriver(launch);
+export type HelperDriver = Omit<FloatingDriver, "toColor" | "capture"> & {
+  capture(token: CaptureToken): Promise<CaptureResult>;
+};
+
+export function createHelperDriver(launch: HelperLaunch): HelperDriver {
+  const driver = new HelperSessions(launch);
   return {
     supported: true,
     capture: driver.capture.bind(driver),

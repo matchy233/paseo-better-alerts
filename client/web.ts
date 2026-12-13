@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 import { z } from "zod";
 import { ALERT_GLYPH, type FloatingTheme } from "../shared/alerts";
 import { toCssFontFamily } from "../shared/font";
+import { DaemonServerIdSchema, type DaemonServerId } from "../shared/ids";
 import type { ToastCardRequest } from "./runtime/ports";
 import type { CaptureToken } from "../shared/ids";
 
@@ -77,9 +78,9 @@ export function desktopPlatform(): string | null {
   return window.paseoDesktop?.platform ?? null;
 }
 
-const DesktopDaemonStatusSchema = z.object({ serverId: z.string().min(1) });
+const DesktopDaemonStatusSchema = z.object({ serverId: DaemonServerIdSchema });
 
-export async function desktopDaemonServerId(): Promise<string | null> {
+export async function desktopDaemonServerId(): Promise<DaemonServerId | null> {
   if (!isWeb()) return null;
   try {
     const status = await window.paseoDesktop?.invoke?.("desktop_daemon_status");

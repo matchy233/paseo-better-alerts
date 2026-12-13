@@ -22,9 +22,9 @@ function helperTheme(theme: FloatingTheme, toColor: FloatingDriver["toColor"]): 
 export function createAlertHandlers(driver: FloatingDriver) {
   const hub = createClickHub(driver);
   return {
-    async claim({ clientId, token }: RpcInput<typeof claimWindowRpc>): Promise<FloatingOutcome> {
+    async claim({ clientId, token, desktopDaemonId }: RpcInput<typeof claimWindowRpc>): Promise<FloatingOutcome> {
       if (!driver.supported) return { ok: false, reason: "unsupported-platform" };
-      const result = await driver.capture(token);
+      const result = await driver.capture({ token, desktopDaemonId });
       if (!result.ok) return { ok: false, reason: result.reason };
       hub.bindWindow(clientId, result.hwnd);
       return { ok: true };

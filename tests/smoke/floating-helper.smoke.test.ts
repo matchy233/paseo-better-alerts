@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { HelperCard } from "../../server/floating/driver";
 import { createMacDriver, spawnMacHelper } from "../../server/floating/mac-driver";
 import { createWindowsDriver, spawnHelper } from "../../server/floating/windows-driver";
-import { captureToken, windowHandle } from "../ids";
+import { captureToken, daemonServerId, windowHandle } from "../ids";
 
 const colors = { surface: "#FF222222", border: "#FF333333", foreground: "#FFEEEEEE", foregroundMuted: "#FFAAAAAA", accent: "#FF44CC66" };
 const card: HelperCard = {
@@ -76,10 +76,10 @@ describe.runIf(process.platform === "win32" && process.env.BETTER_ALERTS_SMOKE =
     const { driver, children } = driverWithProcess();
     try {
       await waitFor(window.stdout, "data", 10000);
-      const capture = await driver.capture(captureToken(token));
+      const capture = await driver.capture({ token: captureToken(token), desktopDaemonId: null });
       expect(capture).toMatchObject({ ok: true, hwnd: expect.stringMatching(/^\d+$/) });
       if (!capture.ok) throw new Error(capture.reason);
-      expect(await driver.capture(captureToken(randomUUID()))).toEqual({ ok: false, reason: "no-window" });
+      expect(await driver.capture({ token: captureToken(randomUUID()), desktopDaemonId: null })).toEqual({ ok: false, reason: "no-window" });
       expect(await driver.show({ ...card, activate: capture.hwnd })).toBe(true);
       const dismissed = new Promise<string>((resolve) => driver.onDismiss(resolve));
       driver.dismiss(card.key);
@@ -158,22 +158,24 @@ describe.runIf(macSmoke)("macOS floating helper", () => {
   const directories: string[] = [];
   const pids: number[] = [];
 
+  const smokeDaemon = daemonServerId("srv_smoke");
+
   function driverWithProcess(start = spawnMacHelper) {
     const children: ChildProcessWithoutNullStreams[] = [];
-    const driver = createMacDriver((script) => {
+    const driver = createMacDriver({ daemonId: async () => smokeDaemon, spawn: (script) => {
       directories.push(dirname(script));
       const child = start(script);
       children.push(child);
       if (child.pid) pids.push(child.pid);
       return child;
-    });
+    } });
     return { driver, children };
   }
 
   it.runIf(paseoRunning)("captures Paseo Desktop, shows two cards in one helper, and disposes", async () => {
     const { driver, children } = driverWithProcess();
     try {
-      const capture = await driver.capture(captureToken(randomUUID()));
+      const capture = await driver.capture({ token: captureToken(randomUUID()), desktopDaemonId: smokeDaemon });
       expect(capture).toEqual({ ok: true, hwnd: "paseo-app" });
       if (!capture.ok) throw new Error(capture.reason);
       expect(await driver.show({ ...macCard, activate: capture.hwnd })).toBe(true);
@@ -190,7 +192,7 @@ describe.runIf(macSmoke)("macOS floating helper", () => {
   it.runIf(!paseoRunning)("declines cards while Paseo Desktop is not running", async () => {
     const { driver } = driverWithProcess();
     try {
-      expect(await driver.capture(captureToken(randomUUID()))).toEqual({ ok: false, reason: "no-window" });
+      expect(await driver.capture({ token: captureToken(randomUUID()), desktopDaemonId: smokeDaemon })).toEqual({ ok: false, reason: "no-window" });
       expect(await driver.show({ ...macCard, activate: windowHandle("paseo-app") })).toBe(false);
     } finally {
       await driver.dispose();
@@ -200,7 +202,7 @@ describe.runIf(macSmoke)("macOS floating helper", () => {
   it("exits on EOF without driver disposal, and its directory is removed", async () => {
     const { driver, children } = driverWithProcess();
     try {
-      expect(await driver.capture(captureToken(randomUUID()))).toHaveProperty("ok");
+      expect(await driver.capture({ token: captureToken(randomUUID()), desktopDaemonId: smokeDaemon })).toHaveProperty("ok");
       const [child] = children;
       const exit = waitFor(child, "exit", 5000);
       child.stdin.end();

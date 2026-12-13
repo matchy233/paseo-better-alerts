@@ -1,7 +1,7 @@
 import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { AlertCardSchema, AlertTargetSchema, FloatingThemeSchema } from "./alerts";
-import { CaptureTokenSchema, ClientIdSchema, HostIdSchema } from "./ids";
+import { CaptureTokenSchema, ClientIdSchema, DaemonServerIdSchema, HostIdSchema } from "./ids";
 import { FloatingCornerSchema } from "./settings";
 
 export const MAX_SOUND_BYTES = 1_048_576;
@@ -23,7 +23,7 @@ export type FloatingOutcome = z.infer<typeof FloatingOutcomeSchema>;
 
 export const claimWindowRpc = defineRpc({
   name: "alerts.claim-window",
-  input: z.object({ clientId: ClientIdSchema, token: CaptureTokenSchema }),
+  input: z.object({ clientId: ClientIdSchema, token: CaptureTokenSchema, desktopDaemonId: DaemonServerIdSchema.nullable() }),
   output: FloatingOutcomeSchema,
 });
 
@@ -112,10 +112,4 @@ export const electAlertRpc = defineRpc({
   name: "alerts.elect",
   input: ElectAlertInputSchema,
   output: z.object({ alert: z.boolean() }),
-});
-
-export const daemonIdRpc = defineRpc({
-  name: "alerts.daemon-id",
-  input: z.object({}),
-  output: z.object({ serverId: z.string().min(1).nullable() }),
 });
