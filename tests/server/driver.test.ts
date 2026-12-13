@@ -1,10 +1,11 @@
 import { EventEmitter } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createFloatingDriver, type FloatingDriver, type HelperCard } from "../../server/floating/driver";
-import type { HelperChild } from "../../server/floating/helper-driver";
+import { createHelperDriver, type HelperChild } from "../../server/floating/helper-driver";
 import { MAC_HELPER_JS } from "../../server/floating/helper-sources.generated";
 import { createMacDriver } from "../../server/floating/mac-driver";
 import { createWindowsDriver } from "../../server/floating/windows-driver";
@@ -220,4 +221,34 @@ it("ends stdin and forces a ready child to stop even when no exit event comes", 
   expect(helper.kill).toHaveBeenCalledOnce();
   await done;
   expect(existsSync(helper.path)).toBe(false);
+});
+
+it("removes empty session directories that earlier helpers left behind", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ba-sweep-"));
+  const stale = new Date(Date.now() - 120_000);
+  const old = (name: string, file?: string) => {
+    const path = join(root, name);
+    mkdirSync(path);
+    if (file) writeFileSync(join(path, file), "");
+    utimesSync(path, stale, stale);
+    return path;
+  };
+  const leftover = old("paseo-better-alerts-left01");
+  const killed = old("paseo-better-alerts-kill01", "helper.ps1");
+  const unrelated = old("other-tool-dir");
+  const starting = join(root, "paseo-better-alerts-new001");
+  mkdirSync(starting);
+  const { driver, children } = fixture(true, (spawn) => {
+    const helper = createHelperDriver((directory) => {
+      const script = join(directory, "helper.ps1");
+      writeFileSync(script, "");
+      return spawn(script);
+    }, root);
+    return { ...helper, toColor: () => null, capture: ({ token }) => helper.capture(token) };
+  });
+  void driver.capture({ token: captureToken("token-01"), desktopDaemonId: null }).catch(() => {});
+  expect([leftover, killed, unrelated, starting].map(existsSync)).toEqual([false, true, true, true]);
+  expect(dirname(children[0].path)).toBe(root);
+  await driver.dispose();
+  rmSync(root, { recursive: true, force: true });
 });

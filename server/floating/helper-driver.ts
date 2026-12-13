@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
@@ -38,6 +38,23 @@ function removeDirectory(directory: string): void {
   try { rmSync(directory, { recursive: true, force: true }); } catch {}
 }
 
+const SESSION_PREFIX = "paseo-better-alerts-";
+const LEFTOVER_AGE_MS = 60_000;
+
+/** A helper deletes its files on exit but on Windows sometimes fails to delete the directory itself. Only an empty
+ * directory is removed, because one that still has files may belong to a helper another daemon is running. */
+function removeLeftoverSessions(root: string): void {
+  try {
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith(SESSION_PREFIX)) continue;
+      const path = join(root, entry.name);
+      try {
+        if (Date.now() - statSync(path).mtimeMs > LEFTOVER_AGE_MS) rmdirSync(path);
+      } catch {}
+    }
+  } catch {}
+}
+
 interface Session {
   child: HelperChild;
   directory: string;
@@ -66,8 +83,9 @@ class HelperSessions {
   readonly exits = new Set<() => void>();
   private active: Session | undefined;
   private disposed: Promise<void> | undefined;
+  private swept = false;
 
-  constructor(private readonly launch: HelperLaunch) {}
+  constructor(private readonly launch: HelperLaunch, private readonly root: string) {}
 
   private detach(session: Session): void {
     this.active = undefined;
@@ -132,9 +150,13 @@ class HelperSessions {
 
   private start(): Session | undefined {
     if (this.disposed || this.active) return this.active;
+    if (!this.swept) {
+      this.swept = true;
+      removeLeftoverSessions(this.root);
+    }
     let directory: string | undefined;
     try {
-      directory = mkdtempSync(join(tmpdir(), "paseo-better-alerts-"));
+      directory = mkdtempSync(join(this.root, SESSION_PREFIX));
       const child = this.launch(directory);
       const exit = pending<boolean>();
       const session: Session = {
@@ -220,8 +242,8 @@ export type HelperDriver = Omit<FloatingDriver, "toColor" | "capture"> & {
   capture(token: CaptureToken): Promise<CaptureResult>;
 };
 
-export function createHelperDriver(launch: HelperLaunch): HelperDriver {
-  const driver = new HelperSessions(launch);
+export function createHelperDriver(launch: HelperLaunch, root = tmpdir()): HelperDriver {
+  const driver = new HelperSessions(launch, root);
   return {
     supported: true,
     capture: driver.capture.bind(driver),
