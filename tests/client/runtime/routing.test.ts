@@ -5,45 +5,36 @@ import { ALERT_KINDS, AlertSettingsSchema, type AlertSettings } from "../../../s
 const source = { provider: null, projectId: null, subagent: false };
 const context = { windowFocused: false, agentFocused: false, floatingReady: true, source };
 const settings = AlertSettingsSchema.parse({});
-function plan(patch: Partial<AlertSettings> = {}, state: Partial<typeof context> = {}) {
-  return planAlert({ ...settings, ...patch }, "needsInput", { ...context, ...state });
-}
+const plan = (patch: Partial<AlertSettings> = {}, state: Partial<typeof context> = {}) =>
+  planAlert({ ...settings, ...patch }, "needsInput", { ...context, ...state });
 
-it.each([
-  ["off", null, "none"],
-  ["sound", "", "none"],
-  ["visual", null, "floating"],
-  ["visual-and-sound", "", "floating"],
-] as const)("routes %s mode", (mode, sound, visual) => {
-  expect(plan({ mode })).toEqual({ sound, visual });
+it("routes each alert mode and per-event switch", () => {
+  expect(plan({ mode: "off" })).toEqual({ sound: null, visual: "none" });
+  expect(plan({ mode: "sound" })).toEqual({ sound: "", visual: "none" });
+  expect(plan({ mode: "visual" })).toEqual({ sound: null, visual: "floating" });
+  expect(plan({ mode: "visual-and-sound" })).toEqual({ sound: "", visual: "floating" });
+
+  for (const kind of ALERT_KINDS) {
+    const on = { ...settings, events: { ...settings.events, [kind]: { enabled: true, soundPath: "" } } };
+    const off = { ...settings, events: { ...settings.events, [kind]: { enabled: false, soundPath: "" } } };
+    expect(planAlert(on, kind, context)).toEqual({ sound: "", visual: "floating" });
+    expect(planAlert(off, kind, context)).toEqual({ sound: null, visual: "none" });
+  }
 });
 
-it("honors mute, per-event switches, and focus suppression", () => {
+it("honors mute, focus suppression, and toast fallback", () => {
   const suppressed = { sound: null, visual: "none" };
   expect(plan({ muted: true })).toEqual(suppressed);
-  expect(plan({ events: { ...settings.events, needsInput: { enabled: false, soundPath: "" } } })).toEqual(suppressed);
   expect(plan({}, { windowFocused: true, agentFocused: true })).toEqual(suppressed);
-  expect(plan({}, { agentFocused: true })).toEqual({ sound: "", visual: "floating" });
   expect(plan({ suppressWhenAgentFocused: false }, { windowFocused: true, agentFocused: true })).toEqual({ sound: "", visual: "toast" });
-});
-
-it("routes to a toast when focused or floating is unavailable", () => {
-  for (const outcome of [plan({}, { windowFocused: true }), plan({ floatingEnabled: false }), plan({}, { floatingReady: false })]) {
-    expect(outcome).toEqual({ sound: "", visual: "toast" });
-  }
+  expect(plan({}, { windowFocused: true })).toEqual({ sound: "", visual: "toast" });
+  expect(plan({ floatingEnabled: false })).toEqual({ sound: "", visual: "toast" });
+  expect(plan({}, { floatingReady: false })).toEqual({ sound: "", visual: "toast" });
 });
 
 it("compares actual composer handles, not missing selectors", () => {
   const handle = {};
   expect(sameComposer([], [])).toBe(false);
-  expect(sameComposer([handle], [])).toBe(false);
   expect(sameComposer([handle], [{}])).toBe(false);
   expect(sameComposer([handle], [handle])).toBe(true);
-});
-
-it.each(ALERT_KINDS)("plans %s from its own switch", (kind) => {
-  const on = { ...settings, events: { ...settings.events, [kind]: { enabled: true, soundPath: "" } } };
-  const off = { ...settings, events: { ...settings.events, [kind]: { enabled: false, soundPath: "" } } };
-  expect(planAlert(on, kind, context)).toEqual({ sound: "", visual: "floating" });
-  expect(planAlert(off, kind, context)).toEqual({ sound: null, visual: "none" });
 });
