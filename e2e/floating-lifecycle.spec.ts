@@ -89,6 +89,7 @@ test.describe("Windows floating helper daemon lifecycle", () => {
           const claim = await client.invokePluginRpc(BETTER_ALERTS_PLUGIN_ID, "alerts.claim-window", {
             clientId,
             token,
+            desktopDaemonId: null,
           });
           const show = await client.invokePluginRpc(BETTER_ALERTS_PLUGIN_ID, "alerts.show-floating", {
             clientId,
