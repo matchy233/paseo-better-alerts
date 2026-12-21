@@ -13,6 +13,7 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
   const { port, clientId, signal } = input;
   let presence: StreamHandle | null = null;
   let key: string | null = null;
+  let attachSeq = 0;
   let onlineHostIds = "";
   let onlineIds: HostId[] = [];
   let useTimer: ReturnType<typeof setTimeout> | null = null;
@@ -31,6 +32,7 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
 
   function dropPresence(opening: StreamHandle): void {
     if (presence !== opening) return;
+    attachSeq += 1;
     presence = null;
     opening.release();
     setKey(null);
@@ -38,8 +40,22 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
 
   function attached(opening: StreamHandle | undefined, nextKey: string | null): void {
     if (signal.aborted || !opening || presence !== opening) return;
-    setKey(nextKey);
-    report();
+    const seq = ++attachSeq;
+    if (nextKey === null || nextKey === key || !port.beforeAttach) {
+      setKey(nextKey);
+      report();
+      return;
+    }
+    void (async () => {
+      const ok = await port.beforeAttach?.(nextKey).catch(() => false);
+      if (signal.aborted || presence !== opening || attachSeq !== seq) return;
+      if (!ok) {
+        dropPresence(opening);
+        return;
+      }
+      setKey(nextKey);
+      report();
+    })();
   }
 
   function openPresence(): void {

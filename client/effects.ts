@@ -9,7 +9,7 @@ import {
 import { leads } from "./runtime/peers";
 import type { AlertsRuntimeDeps } from "./runtime/ports";
 import type { AlertsRuntime } from "./runtime/runtime";
-import type { SettingsStore } from "./runtime/settings-sync";
+import { effectiveSettings, parseStoredSettings, type SettingsStore } from "./runtime/settings-sync";
 import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
 import type { MountedWindow } from "./mounted-window";
@@ -24,9 +24,7 @@ export function createSettingsStore(client: PluginClientContext): SettingsStore 
   return {
     async read() {
       try {
-        const result = await client.rpc(rpc.read, {});
-        const parsed = AlertSettingsSchema.safeParse(result.status === "ready" ? result.values : undefined);
-        return { revision: result.revision, values: parsed.success ? parsed.data : null };
+        return parseStoredSettings(await client.rpc(rpc.read, {}));
       } catch {
         return null;
       }
@@ -59,6 +57,7 @@ export function createEffects(
   mounted: MountedWindow,
   shared: AlertsWindow,
   self: WindowPeer,
+  beforeAttach?: (nextKey: string) => Promise<boolean>,
 ) {
   const pendingJump: PendingJump = { target: null };
   const clientId = ClientIdSchema.parse(randomId("c"));
@@ -66,7 +65,7 @@ export function createEffects(
   const deps: AlertsRuntimeDeps = {
     clientId,
     resolveApi: getPaseoClient,
-    readSettings: async () => (await self.settings.read())?.values ?? null,
+    readSettings: async () => effectiveSettings(await self.settings.read()),
     loadSound: (path) =>
       client.rpc(loadSoundRpc, { path }).catch(() => ({ ok: false, error: "read-failed" }) as const),
     listSystemSounds: () => client.rpc(listSystemSoundsRpc, {}).then(({ sounds }) => sounds).catch(() => []),
@@ -119,6 +118,7 @@ export function createEffects(
       if (composer) composer.focus().catch(jump);
       else jump();
     },
+    beforeAttach,
     isLeader: () => leads(shared.registry, self),
     rankChanged: () => shared.registry.changed(),
     floatingPeers: () => floatingPeers(shared, self),

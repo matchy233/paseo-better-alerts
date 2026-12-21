@@ -42,6 +42,7 @@ export const AlertSettingsSchema = z.object({
   includeSubagents: z.boolean().default(true),
   providerRules: z.record(z.string(), AlertRuleSchema).default({}),
   projectRules: z.record(z.string(), AlertRuleSchema).default({}),
+  updatedAt: z.number().int().nonnegative().default(0),
   events: z
     .object({
       needsInput: eventSettings(true),
@@ -53,6 +54,11 @@ export const AlertSettingsSchema = z.object({
     .prefault({}),
 });
 export type AlertSettings = z.infer<typeof AlertSettingsSchema>;
+export type AlertSettingsPatch = Partial<Omit<AlertSettings, "updatedAt">>;
+
+export function stampSettings(base: AlertSettings, patch: AlertSettingsPatch, now = Date.now()): AlertSettings {
+  return { ...base, ...patch, updatedAt: Math.max(Math.floor(now), base.updatedAt + 1) };
+}
 
 export const SETTINGS_ID = "alerts";
 export const alertSettings = defineSettings({

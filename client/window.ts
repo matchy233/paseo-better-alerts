@@ -5,7 +5,9 @@ import type { HostSummary } from "./runtime/observer";
 import { byRank, createPeerRegistry, leads, type Peer, type PeerRegistry } from "./runtime/peers";
 import { sameComposer } from "./runtime/routing";
 import type { FloatingSurface } from "./runtime/ports";
-import { copySettings, type SettingsStore } from "./runtime/settings-sync";
+import {
+  isPersisted, pickAuthoritative, reconcileSettings, type SettingsStore, type StoredSettings,
+} from "./runtime/settings-sync";
 
 /** Shared by every copy in the window, including other builds: change the shape only with a new WINDOW_KEY. */
 export interface WindowPeer extends Peer, FloatingSurface {
@@ -74,20 +76,99 @@ export function settingsRole(shared: AlertsWindow, self: WindowPeer): SettingsRo
 
 export const SETTINGS_FOLLOW_MS = 5000;
 
-/** Runs followLeaderSettings every SETTINGS_FOLLOW_MS, one at a time; returns the stop function. */
+/** Reconciles settings on leader/peer changes and every SETTINGS_FOLLOW_MS, one pass at a time. */
 export function followLeader(shared: AlertsWindow, self: WindowPeer): () => void {
-  let following: Promise<unknown> | null = null;
-  const timer = setInterval(() => {
-    following ??= followLeaderSettings(shared, self).finally(() => { following = null; });
-  }, SETTINGS_FOLLOW_MS);
-  return () => clearInterval(timer);
+  let syncing: Promise<void> | null = null;
+  let pending = false;
+  let stopped = false;
+  const run = (): void => {
+    if (stopped) return;
+    if (syncing) {
+      pending = true;
+      return;
+    }
+    syncing = syncWindowSettings(shared, self)
+      .then(() => {})
+      .finally(() => {
+        syncing = null;
+        if (stopped || !pending) return;
+        pending = false;
+        run();
+      });
+  };
+  const onChange = () => {
+    const peers = shared.registry.peers();
+    const ranked = byRank(peers);
+    if (ranked[0] === self && peers.length > 1) run();
+  };
+  const stopWatch = shared.registry.subscribe(onChange);
+  const timer = setInterval(run, SETTINGS_FOLLOW_MS);
+  onChange();
+  return () => {
+    stopped = true;
+    stopWatch();
+    clearInterval(timer);
+  };
 }
 
-/** Keeps a follower's rules in step, so it alerts the same way if it takes over. */
-export async function followLeaderSettings(shared: AlertsWindow, self: WindowPeer): Promise<boolean> {
-  const leader = shared.registry.leader();
-  if (!leader || leader === self) return false;
-  return copySettings(leader.settings, self.settings);
+async function restoreMissingFrom(
+  self: WindowPeer,
+  ownRevision: string,
+  others: readonly WindowPeer[],
+): Promise<"restored" | "all-missing" | "blocked"> {
+  const snapshots = await Promise.all(others.map((peer) => peer.settings.read().catch(() => null)));
+  const authoritative = pickAuthoritative(snapshots.filter((stored): stored is StoredSettings => stored !== null));
+  if (authoritative) {
+    return (await self.settings.write(ownRevision, authoritative).catch(() => false)) ? "restored" : "blocked";
+  }
+  return snapshots.every((stored) => stored !== null) ? "all-missing" : "blocked";
+}
+
+async function rescueFromUnranked(self: WindowPeer, unranked: readonly WindowPeer[]): Promise<boolean> {
+  if (unranked.length === 0) return false;
+  const own = await self.settings.read().catch(() => null);
+  if (!own || isPersisted(own)) return false;
+  return (await restoreMissingFrom(self, own.revision, unranked)) === "restored";
+}
+
+/**
+ * Runs once before publishing nextKey so a missing copy restores from any peer (including unranked
+ * legacy followers) and a persisted copy reconciles in rank order without swapping unranked peers.
+ */
+export async function bootstrapBeforeAttach(
+  shared: AlertsWindow,
+  self: WindowPeer,
+  nextKey: string,
+): Promise<boolean> {
+  const others = shared.registry.peers().filter((peer) => peer !== self);
+  if (others.length === 0) return true;
+  const own = await self.settings.read().catch(() => null);
+  if (!own) return false;
+  const ranked = byRank(others);
+  if (isPersisted(own)) {
+    if (ranked.length === 0) return true;
+    const ordered = byRank(
+      [...ranked, self].map((peer) => ({ peer, rank: () => (peer === self ? nextKey : peer.rank()) })),
+    ).map((entry) => entry.peer);
+    await reconcileSettings(ordered.map((peer) => peer.settings));
+    return true;
+  }
+  const orderedOthers = [...ranked, ...others.filter((peer) => !ranked.includes(peer))];
+  return (await restoreMissingFrom(self, own.revision, orderedOthers)) !== "blocked";
+}
+
+/** Keeps ranked copies aligned with the newest persisted copy, and rescues a missing leader from unranked peers. */
+export async function syncWindowSettings(shared: AlertsWindow, self: WindowPeer): Promise<boolean> {
+  const peers = shared.registry.peers();
+  const ranked = byRank(peers);
+  const leader = ranked[0];
+  if (!leader || !ranked.includes(self)) return false;
+  const rescued = leader === self
+    ? await rescueFromUnranked(self, peers.filter((peer) => !ranked.includes(peer)))
+    : false;
+  if (ranked.length < 2) return rescued;
+  const targets = leader === self ? ranked : [leader, self];
+  return (await reconcileSettings(targets.map((peer) => peer.settings))) || rescued;
 }
 
 export function composerFor(shared: AlertsWindow, agentId: AgentId): PluginComposer | undefined {

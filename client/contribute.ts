@@ -8,14 +8,20 @@ import { createSettingsScreen } from "./settings/screen";
 import { createSidebarItem } from "./sidebar-item";
 import { clearToastCards } from "./web";
 import { mountedWindow } from "./mounted-window";
-import { alertsWindow, followLeader, joinWindow, settingsRole } from "./window";
+import { alertsWindow, bootstrapBeforeAttach, followLeader, joinWindow, settingsRole } from "./window";
 
 export function contributeAlerts(client: PluginClientContext): () => void {
   const mounted = mountedWindow();
   const shared = alertsWindow();
   let runtime: AlertsRuntime | null = null;
   const self = createSelfPeer(client, () => runtime);
-  const { deps, pendingJump } = createEffects(client, mounted, shared, self);
+  const { deps, pendingJump } = createEffects(
+    client,
+    mounted,
+    shared,
+    self,
+    (nextKey) => bootstrapBeforeAttach(shared, self, nextKey),
+  );
   const created = createAlertsRuntime(deps);
   runtime = created;
   const leaveWindow = joinWindow(shared, mounted, self);

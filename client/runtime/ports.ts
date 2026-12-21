@@ -35,6 +35,7 @@ export interface PresencePort {
   isWindowFocused(): boolean;
   onWindowUse(listener: () => void): () => void;
   rankChanged(): void;
+  beforeAttach?(nextKey: string): Promise<boolean>;
 }
 export interface FloatingPort {
   claimWindow(): Promise<FloatingOutcome>;

@@ -3,15 +3,15 @@ import { Loading, SettingsAction, SettingsCard, SettingsRow } from "@getpaseo/pl
 import { useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { View } from "react-native";
 import type { AlertsRuntime } from "../runtime/runtime";
-import { alertSettings, type AlertKind, type AlertSettings } from "../../shared/settings";
+import { alertSettings, stampSettings, type AlertKind, type AlertSettings, type AlertSettingsPatch } from "../../shared/settings";
 import type { SettingsRole } from "../window";
 import { EventsTab } from "./events-tab";
 import { GeneralTab } from "./general-tab";
 import { RulesTab } from "./rules-tab";
 import { SettingsTabBar, type SettingsTab } from "./tab-bar";
 
-export type RowKey = keyof AlertSettings | `${AlertKind}.enabled` | `${AlertKind}.soundPath`;
-export type Update = (row: RowKey, change: Partial<AlertSettings>) => void;
+export type RowKey = keyof Omit<AlertSettings, "updatedAt"> | `${AlertKind}.enabled` | `${AlertKind}.soundPath`;
+export type Update = (row: RowKey, change: AlertSettingsPatch) => void;
 export type ErrorFor = (row: RowKey) => string | null;
 
 export type TabId = "general" | "events" | "providers" | "projects";
@@ -137,7 +137,7 @@ function createSettingsEditor(runtime: AlertsRuntime): ComponentType<PluginSurfa
 
     const { values, revision } = settings;
     const update: Update = (row, change) => {
-      void settings.save({ ...values, ...change }, revision).then((saved) => setErrorRow(saved ? null : row));
+      void settings.save(stampSettings(values, change), revision).then((saved) => setErrorRow(saved ? null : row));
     };
     return (
       <>
