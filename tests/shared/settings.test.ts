@@ -8,6 +8,7 @@ describe("alert settings", () => {
       mode: "visual-and-sound",
       muted: false,
       floatingEnabled: true,
+      idleTimeoutMinutes: 0,
       updatedAt: 0,
       events: {
         needsInput: { enabled: true, soundPath: "" },
@@ -52,6 +53,7 @@ describe("alert settings", () => {
       { floatingCorner: "left" },
       { autoDismissSeconds: 5 },
       { maxStackedCards: 7 },
+      { idleTimeoutMinutes: 2 },
       { updatedAt: -1 },
       { updatedAt: 1.5 },
     ]) {

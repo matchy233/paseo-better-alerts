@@ -1,11 +1,13 @@
+import type { ReportClientInput } from "../../shared/contracts";
 import type { PresencePort, StreamHandle } from "./ports";
 import type { ClientId, HostId } from "../../shared/ids";
 
 export const USE_REPORT_INTERVAL_MS = 5000;
+const IDLE_JITTER_MS = 1000;
 
 export interface Presence {
   setOnlineHosts(hostIds: readonly HostId[]): void;
-  isElected(hostId: HostId): Promise<boolean>;
+  isElected(hostId: HostId, idleTimeoutMs?: number): Promise<boolean>;
   rank(): string | null;
 }
 
@@ -18,10 +20,15 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
   let onlineIds: HostId[] = [];
   let useTimer: ReturnType<typeof setTimeout> | null = null;
   let usedSinceReport = false;
+  let lastActivityAt: number | null = null;
+  let seededFromSystem = false;
 
   const timer = setInterval(() => {
     openPresence();
-  }, 5000);
+    void syncSystemIdle().then((changed) => {
+      if (changed) report(false);
+    });
+  }, USE_REPORT_INTERVAL_MS);
   const removeUseListener = port.onWindowUse(() => onUse());
 
   function setKey(next: string | null): void {
@@ -38,12 +45,19 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
     setKey(null);
   }
 
+  function finishAttach(nextKey: string | null): void {
+    setKey(nextKey);
+    report();
+    void syncSystemIdle().then((changed) => {
+      if (changed) report(false);
+    });
+  }
+
   function attached(opening: StreamHandle | undefined, nextKey: string | null): void {
     if (signal.aborted || !opening || presence !== opening) return;
     const seq = ++attachSeq;
     if (nextKey === null || nextKey === key || !port.beforeAttach) {
-      setKey(nextKey);
-      report();
+      finishAttach(nextKey);
       return;
     }
     void (async () => {
@@ -53,8 +67,7 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
         dropPresence(opening);
         return;
       }
-      setKey(nextKey);
-      report();
+      finishAttach(nextKey);
     })();
   }
 
@@ -74,8 +87,47 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
     stream.ready.catch(() => dropPresence(stream));
   }
 
+  async function syncSystemIdle(): Promise<boolean> {
+    if (signal.aborted || !port.systemIdleMs) return false;
+    const idle = await port.systemIdleMs().catch(() => null);
+    if (signal.aborted || idle === null) return false;
+    const activeAt = Date.now() - idle;
+    if (!seededFromSystem && lastActivityAt === null) {
+      seededFromSystem = true;
+      lastActivityAt = activeAt;
+      return true;
+    }
+    seededFromSystem = true;
+    if (lastActivityAt === null || activeAt > lastActivityAt + IDLE_JITTER_MS) {
+      lastActivityAt = activeAt;
+      return true;
+    }
+    return false;
+  }
+
+  function buildReport(used: boolean): ReportClientInput {
+    const idleMs = used
+      ? 0
+      : lastActivityAt === null
+        ? undefined
+        : Math.max(0, Math.round(Date.now() - lastActivityAt));
+    return idleMs === undefined
+      ? { clientId, used, hostIds: onlineIds }
+      : { clientId, used, idleMs, hostIds: onlineIds };
+  }
+
+  async function reportNow(used = false): Promise<void> {
+    if (signal.aborted) return;
+    await port.reportClient(buildReport(used)).catch(() => {});
+  }
+
+  function report(used = false): void {
+    void reportNow(used);
+  }
+
   function onUse(): void {
     if (signal.aborted) return;
+    lastActivityAt = Date.now();
     if (useTimer) {
       usedSinceReport = true;
       return;
@@ -87,13 +139,6 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
       usedSinceReport = false;
       onUse();
     }, USE_REPORT_INTERVAL_MS);
-  }
-
-  function report(used = false): void {
-    if (signal.aborted) return;
-    void port
-      .reportClient({ clientId, used, hostIds: onlineIds })
-      .catch(() => {});
   }
 
   signal.addEventListener("abort", () => {
@@ -117,9 +162,12 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
       report();
     },
 
-    async isElected(hostId: HostId): Promise<boolean> {
+    async isElected(hostId: HostId, idleTimeoutMs = 0): Promise<boolean> {
       try {
-        return await port.electAlert({ clientId, hostId });
+        if (await syncSystemIdle()) await reportNow(false);
+        return await port.electAlert(
+          idleTimeoutMs > 0 ? { clientId, hostId, idleTimeoutMs } : { clientId, hostId },
+        );
       } catch {
         return true;
       }

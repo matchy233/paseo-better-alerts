@@ -97,6 +97,7 @@ export const presenceSubscription = defineSubscription({
 export const ReportClientInputSchema = z.object({
   clientId: ClientIdSchema,
   used: z.boolean(),
+  idleMs: z.number().int().nonnegative().optional(),
   hostIds: z.array(HostIdSchema),
 });
 export type ReportClientInput = z.infer<typeof ReportClientInputSchema>;
@@ -106,7 +107,11 @@ export const reportClientRpc = defineRpc({
   output: z.object({}),
 });
 
-export const ElectAlertInputSchema = z.object({ clientId: ClientIdSchema, hostId: HostIdSchema });
+export const ElectAlertInputSchema = z.object({
+  clientId: ClientIdSchema,
+  hostId: HostIdSchema,
+  idleTimeoutMs: z.number().int().nonnegative().optional(),
+});
 export type ElectAlertInput = z.infer<typeof ElectAlertInputSchema>;
 export const electAlertRpc = defineRpc({
   name: "alerts.elect",

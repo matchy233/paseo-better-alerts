@@ -3,12 +3,15 @@ import type { ClientId, HostId } from "../shared/ids";
 
 interface Entry {
   joined: number;
-  usedAt: number;
+  attachedAtMs: number;
+  usedSeq: number;
+  activeAtMs: number | null;
   hostIds: Set<HostId>;
   attachments: number;
 }
 
 export const DETACHED_LIMIT = 64;
+const IDLE_JITTER_MS = 1000;
 
 export interface Election {
   attach(clientId: ClientId, signal: AbortSignal): void;
@@ -16,17 +19,22 @@ export interface Election {
   elect(input: ElectAlertInput): boolean;
 }
 
-function pickWinner(clients: ReadonlyMap<ClientId, Entry>, hostId: HostId): ClientId | undefined {
+function pickWinner(clients: ReadonlyMap<ClientId, Entry>, hostId: HostId): [ClientId, Entry] | undefined {
   let winner: [ClientId, Entry] | undefined;
   for (const candidate of clients) {
     const entry = candidate[1];
     if (entry.attachments > 0 && entry.hostIds.has(hostId) && (!winner || outranks(entry, winner[1]))) winner = candidate;
   }
-  return winner?.[0];
+  return winner;
 }
 
 function outranks(entry: Entry, best: Entry): boolean {
-  if (entry.usedAt !== best.usedAt) return entry.usedAt > best.usedAt;
+  if (entry.activeAtMs !== best.activeAtMs) {
+    if (entry.activeAtMs === null) return false;
+    if (best.activeAtMs === null) return true;
+    return entry.activeAtMs > best.activeAtMs;
+  }
+  if (entry.usedSeq !== best.usedSeq) return entry.usedSeq > best.usedSeq;
   return entry.joined < best.joined;
 }
 
@@ -40,7 +48,7 @@ function forgetOldestDetached(clients: Map<ClientId, Entry>): void {
   }
 }
 
-export function createElection(): Election {
+export function createElection(now: () => number = Date.now): Election {
   // Detached entries stay so a window that reconnects keeps its rank.
   const clients = new Map<ClientId, Entry>();
   let counter = 0;
@@ -49,7 +57,7 @@ export function createElection(): Election {
       if (signal.aborted) return;
       let entry = clients.get(clientId);
       if (!entry) {
-        entry = { joined: ++counter, usedAt: 0, hostIds: new Set(), attachments: 0 };
+        entry = { joined: ++counter, attachedAtMs: now(), usedSeq: 0, activeAtMs: null, hostIds: new Set(), attachments: 0 };
         clients.set(clientId, entry);
       }
       const attached = entry;
@@ -59,15 +67,35 @@ export function createElection(): Election {
         if (attached.attachments === 0) forgetOldestDetached(clients);
       }, { once: true });
     },
-    report({ clientId, used, hostIds }) {
+    report({ clientId, used, idleMs, hostIds }) {
       const entry = clients.get(clientId);
       if (!entry?.attachments) return;
       entry.hostIds = new Set(hostIds);
-      if (used) entry.usedAt = ++counter;
+      const currentNow = now();
+      if (used) {
+        entry.activeAtMs = currentNow - (idleMs ?? 0);
+        entry.usedSeq = ++counter;
+        return;
+      }
+      if (idleMs !== undefined) {
+        const nextActiveAt = currentNow - idleMs;
+        // Filter <=1s quantization jitter from integer-second OS idle counters.
+        if (entry.activeAtMs === null || nextActiveAt > entry.activeAtMs + IDLE_JITTER_MS) {
+          entry.activeAtMs = nextActiveAt;
+          entry.usedSeq = ++counter;
+        }
+      }
     },
-    elect({ clientId, hostId }) {
+    elect({ clientId, hostId, idleTimeoutMs }) {
       const winner = pickWinner(clients, hostId);
-      return !winner || winner === clientId;
+      if (!winner) return true;
+      const [winnerId, winnerEntry] = winner;
+      if (winnerId !== clientId) return false;
+      if (idleTimeoutMs && idleTimeoutMs > 0) {
+        const lastActiveAt = winnerEntry.activeAtMs ?? winnerEntry.attachedAtMs;
+        if (now() - lastActiveAt >= idleTimeoutMs) return false;
+      }
+      return true;
     },
   };
 }

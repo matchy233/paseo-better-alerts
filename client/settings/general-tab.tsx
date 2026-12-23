@@ -10,7 +10,8 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { useRef } from "react";
 import {
-  AUTO_DISMISS_SECONDS_OPTIONS, MAX_STACKED_CARDS_OPTIONS, type AlertMode, type FloatingCorner,
+  AUTO_DISMISS_SECONDS_OPTIONS, IDLE_TIMEOUT_MINUTES_OPTIONS, MAX_STACKED_CARDS_OPTIONS, type AlertMode,
+  type FloatingCorner,
 } from "../../shared/settings";
 import { TestCard } from "./events-tab";
 import type { TabProps } from "./screen";
@@ -30,6 +31,10 @@ const SECONDS_OPTIONS = AUTO_DISMISS_SECONDS_OPTIONS.map((seconds) => ({
   value: String(seconds),
 }));
 const CARD_COUNT_OPTIONS = MAX_STACKED_CARDS_OPTIONS.map((count) => ({ label: String(count), value: String(count) }));
+const IDLE_TIMEOUT_OPTIONS = IDLE_TIMEOUT_MINUTES_OPTIONS.map((minutes) => ({
+  label: minutes === 0 ? "Off" : `${minutes} minutes`,
+  value: String(minutes),
+}));
 
 const PASEO_NOTIFICATIONS_TIP =
   "Paseo's own notifications are separate. To avoid duplicates on this device, open Paseo's Settings > Notifications and turn off Agent needs permission, Agent errored, Agent finished, Terminal needs input and Terminal finished, or turn off Enable notifications. Those switches are saved per device. Better alerts does nothing in the iOS and Android apps, so leave them on in the phone: it keeps Paseo's own notifications.";
@@ -39,6 +44,7 @@ export function GeneralTab(props: TabProps) {
   const fontInput = useRef<SettingsInputHandle>(null);
   const seconds = (value: string) => AUTO_DISMISS_SECONDS_OPTIONS.find((option) => String(option) === value);
   const count = (value: string) => MAX_STACKED_CARDS_OPTIONS.find((option) => String(option) === value);
+  const idleMinutes = (value: string) => IDLE_TIMEOUT_MINUTES_OPTIONS.find((option) => String(option) === value);
   return (
     <>
       <SettingsSection title="Alerts">
@@ -71,6 +77,17 @@ export function GeneralTab(props: TabProps) {
             value={values.includeSubagents}
             error={errorFor("includeSubagents")}
             onValueChange={(includeSubagents) => update("includeSubagents", { includeSubagents })}
+          />
+          <SettingsSelect
+            label="Pause when idle"
+            hint="Pause alerts after all Paseo windows are idle so mobile push can take over. Uses system-wide activity in Paseo Desktop."
+            value={String(values.idleTimeoutMinutes)}
+            options={IDLE_TIMEOUT_OPTIONS}
+            error={errorFor("idleTimeoutMinutes")}
+            onValueChange={(value) => {
+              const idleTimeoutMinutes = idleMinutes(value);
+              if (idleTimeoutMinutes !== undefined) update("idleTimeoutMinutes", { idleTimeoutMinutes });
+            }}
           />
         </SettingsCard>
       </SettingsSection>

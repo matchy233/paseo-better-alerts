@@ -34,6 +34,7 @@ export interface PresencePort {
   electAlert(input: ElectAlertInput): Promise<boolean>;
   isWindowFocused(): boolean;
   onWindowUse(listener: () => void): () => void;
+  systemIdleMs?(): Promise<number | null>;
   rankChanged(): void;
   beforeAttach?(nextKey: string): Promise<boolean>;
 }

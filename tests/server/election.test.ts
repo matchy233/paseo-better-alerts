@@ -2,16 +2,20 @@ import { describe, expect, it, vi } from "vitest";
 import { createElection, createElectionHandlers } from "../../server/election";
 import { clientId, hostId } from "../ids";
 
-function setup() {
-  const election = createElection();
+function setup(now: () => number = () => 1_000_000) {
+  const election = createElection(now);
   const controllers = new Map<string, AbortController>();
   const attach = (id: string) => {
     const controller = new AbortController();
     controllers.set(id, controller);
     election.attach(clientId(id), controller.signal);
   };
-  const report = (id: string, used = false, hostIds = ["h"]) =>
-    election.report({ clientId: clientId(id), used, hostIds: hostIds.map(hostId) });
+  const report = (id: string, used = false, hostIds = ["h"], idleMs?: number) =>
+    election.report(
+      idleMs === undefined
+        ? { clientId: clientId(id), used, hostIds: hostIds.map(hostId) }
+        : { clientId: clientId(id), used, idleMs, hostIds: hostIds.map(hostId) },
+    );
   const chosen = (...ids: string[]) =>
     ids.filter((id) => election.elect({ clientId: clientId(id), hostId: hostId("h") }));
   return { election, controllers, attach, report, chosen };
@@ -61,5 +65,31 @@ describe("election", () => {
     handlers.report({ clientId: clientId("a"), used: true, hostIds: [hostId("h")] });
     expect(handlers.elect({ clientId: clientId("a"), hostId: hostId("h") })).toEqual({ alert: true });
     expect(handlers.elect({ clientId: clientId("b"), hostId: hostId("h") })).toEqual({ alert: false });
+  });
+
+  it("ranks clients by OS idle time and suppresses alerts once every listening client exceeds idleTimeoutMs", () => {
+    let clock = 1_000_000;
+    const { election, attach, report, chosen } = setup(() => clock);
+    attach("laptop");
+    attach("desktop");
+
+    // Laptop is idle for 5 minutes; desktop was active in another app 1 second ago.
+    report("laptop", false, ["h"], 300_000);
+    report("desktop", false, ["h"], 1_000);
+    expect(chosen("laptop", "desktop")).toEqual(["desktop"]);
+
+    // Within the 3-minute timeout, desktop wins.
+    expect(election.elect({ clientId: clientId("desktop"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(true);
+
+    // After 3 minutes with no further activity, desktop exceeds the timeout and yields (mobile push takes over).
+    clock += 180_000;
+    expect(election.elect({ clientId: clientId("desktop"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(false);
+    // Without a timeout configured (0 / omitted), desktop still wins.
+    expect(election.elect({ clientId: clientId("desktop"), hostId: hostId("h"), idleTimeoutMs: 0 })).toBe(true);
+
+    // Activity in another app on laptop wakes it and elects it over the still-idle desktop.
+    report("laptop", false, ["h"], 500);
+    expect(election.elect({ clientId: clientId("laptop"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(true);
+    expect(election.elect({ clientId: clientId("desktop"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(false);
   });
 });

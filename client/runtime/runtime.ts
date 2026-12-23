@@ -220,7 +220,7 @@ class Runtime {
       if (!this.leading() || !settings) return;
       const { agent, kind, plan } = await this.plan({ host, signal, settings });
       if (!this.leading() || isSilentPlan(plan)) return;
-      if (!(await this.presence.isElected(host.hostId)) || !this.leading()) return;
+      if (!(await this.presence.isElected(host.hostId, settings.idleTimeoutMinutes * 60_000)) || !this.leading()) return;
       if (plan.sound !== null) void this.testSound(kind, plan.sound).catch(() => {});
       await this.deliverCard({ host, signal, agent, kind, settings, surface: plan.visual });
     } catch {}

@@ -13,7 +13,10 @@ import { effectiveSettings, parseStoredSettings, type SettingsStore } from "./ru
 import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
 import type { MountedWindow } from "./mounted-window";
-import { desktopDaemonServerId, desktopPlatform, hostFontFamily, isWindowFocused, markWindowTitle, onWindowUse, showToastCard } from "./web";
+import {
+  desktopDaemonServerId, desktopPlatform, hostFontFamily, isWindowFocused, markWindowTitle, onWindowUse, showToastCard,
+  systemIdleMs,
+} from "./web";
 import { composerFor, floatingPeers, isAgentFocused, type AlertsWindow, type WindowPeer } from "./window";
 
 const randomId = (prefix: string) =>
@@ -95,6 +98,7 @@ export function createEffects(
     reportClient: (input) => client.rpc(reportClientRpc, input).then(() => {}),
     electAlert: (input) => client.rpc(electAlertRpc, input).then((result) => result.alert),
     onWindowUse,
+    systemIdleMs,
     desktopPlatform,
     isWindowFocused,
     isAgentFocused: (target: AgentTarget) => isAgentFocused(shared, target.agentId),

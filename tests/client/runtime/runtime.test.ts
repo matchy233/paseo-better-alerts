@@ -183,3 +183,24 @@ it("classifies permission events into needsInput, question, and planReady using 
   await alert();
   expect(deps.showToast.mock.calls.at(-1)?.[0].card).toMatchObject({ kind: "needsInput", badge: "Needs permission" });
 });
+
+it("refreshes OS system idle time and passes configured idleTimeoutMs to election", async () => {
+  const { deps, start, alert } = fixture();
+  const systemIdleMs = vi.fn<() => Promise<number | null>>().mockResolvedValue(2_000);
+  const withIdle = { ...deps, systemIdleMs };
+  withIdle.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ idleTimeoutMinutes: 3 }));
+  const runtime = createAlertsRuntime(withIdle);
+  runtimes.push(runtime);
+  runtime.setHosts([host]);
+
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(withIdle.reportClient).toHaveBeenCalledWith(expect.objectContaining({ used: false, idleMs: 2_000 }));
+
+  systemIdleMs.mockResolvedValue(500);
+  await alert();
+  expect(withIdle.electAlert).toHaveBeenCalledWith({
+    clientId: withIdle.clientId,
+    hostId: host.hostId,
+    idleTimeoutMs: 180_000,
+  });
+});

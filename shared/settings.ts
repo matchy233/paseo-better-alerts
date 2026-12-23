@@ -23,6 +23,8 @@ export type FloatingCorner = z.infer<typeof FloatingCornerSchema>;
 
 export const AUTO_DISMISS_SECONDS_OPTIONS = [3, 4, 6, 8, 10, 15, 30] as const;
 export const MAX_STACKED_CARDS_OPTIONS = [1, 2, 3, 4, 5, 6] as const;
+export const IDLE_TIMEOUT_MINUTES_OPTIONS = [0, 3, 5, 10, 15, 30] as const;
+export type IdleTimeoutMinutes = (typeof IDLE_TIMEOUT_MINUTES_OPTIONS)[number];
 
 const eventSettings = (enabled: boolean) =>
   z.object({ enabled: z.boolean().default(enabled), soundPath: z.string().default("") }).prefault({});
@@ -66,6 +68,7 @@ const RawAlertSettingsSchema = z.object({
   maxStackedCards: z.literal(MAX_STACKED_CARDS_OPTIONS).default(4),
   suppressWhenAgentFocused: z.boolean().default(true),
   includeSubagents: z.boolean().default(true),
+  idleTimeoutMinutes: z.literal(IDLE_TIMEOUT_MINUTES_OPTIONS).default(0),
   providerRules: z.record(z.string(), AlertRuleSchema).default({}),
   projectRules: z.record(z.string(), AlertRuleSchema).default({}),
   updatedAt: z.number().int().nonnegative().default(0),

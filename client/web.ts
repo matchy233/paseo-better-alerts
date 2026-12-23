@@ -91,6 +91,16 @@ export async function desktopDaemonServerId(): Promise<DaemonServerId | null> {
   }
 }
 
+export async function systemIdleMs(): Promise<number | null> {
+  if (!isWeb()) return null;
+  try {
+    const value = await window.paseoDesktop?.invoke?.("desktop_get_system_idle_time");
+    return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function isWindowFocused(): boolean {
   if (!isWeb()) return true;
   return document.visibilityState === "visible" && document.hasFocus();
