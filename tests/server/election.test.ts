@@ -69,7 +69,7 @@ describe("election", () => {
 
   it("ranks clients by OS idle time and suppresses alerts once every listening client exceeds idleTimeoutMs", () => {
     let clock = 1_000_000;
-    const { election, attach, report, chosen } = setup(() => clock);
+    const { election, controllers, attach, report, chosen } = setup(() => clock);
     attach("laptop");
     attach("desktop");
 
@@ -78,11 +78,17 @@ describe("election", () => {
     report("desktop", false, ["h"], 1_000);
     expect(chosen("laptop", "desktop")).toEqual(["desktop"]);
 
-    // Within the 3-minute timeout, desktop wins.
+    // Within the 3-minute timeout, desktop wins (including 1ms before timeout).
+    expect(election.elect({ clientId: clientId("desktop"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(true);
+    clock += 178_999;
     expect(election.elect({ clientId: clientId("desktop"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(true);
 
-    // After 3 minutes with no further activity, desktop exceeds the timeout and yields (mobile push takes over).
-    clock += 180_000;
+    // Sub-second integer quantization jitter on idleMs does not count as new activity.
+    report("laptop", false, ["h"], 478_000);
+    expect(chosen("laptop", "desktop")).toEqual(["desktop"]);
+
+    // Reaching the exact 3-minute timeout yields (mobile push takes over).
+    clock += 1;
     expect(election.elect({ clientId: clientId("desktop"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(false);
     // Without a timeout configured (0 / omitted), desktop still wins.
     expect(election.elect({ clientId: clientId("desktop"), hostId: hostId("h"), idleTimeoutMs: 0 })).toBe(true);
@@ -91,5 +97,16 @@ describe("election", () => {
     report("laptop", false, ["h"], 500);
     expect(election.elect({ clientId: clientId("laptop"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(true);
     expect(election.elect({ clientId: clientId("desktop"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(false);
+
+    // A never-used client loses to any active client and times out relative to its attach time.
+    attach("idleOnly");
+    report("idleOnly", false, ["h"]);
+    expect(chosen("idleOnly", "laptop")).toEqual(["laptop"]);
+    expect(chosen("laptop", "idleOnly")).toEqual(["laptop"]);
+    controllers.get("laptop")!.abort();
+    controllers.get("desktop")!.abort();
+    expect(election.elect({ clientId: clientId("idleOnly"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(true);
+    clock += 180_000;
+    expect(election.elect({ clientId: clientId("idleOnly"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(false);
   });
 });

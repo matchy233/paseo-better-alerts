@@ -53,6 +53,15 @@ describe("alert settings", () => {
 
     expect(AlertSettingsSchema.parse({ floatingEnabled: true }).backgroundSurface).toBe("floating");
     expect(AlertSettingsSchema.parse({ floatingEnabled: false, backgroundSurface: "system" }).backgroundSurface).toBe("system");
+    const explicitSplit = AlertSettingsSchema.parse({
+      events: {
+        needsInput: { enabled: false, soundPath: "perm.wav" },
+        question: { enabled: true, soundPath: "q.wav" },
+        planReady: { enabled: true, soundPath: "plan.wav" },
+      },
+    });
+    expect(explicitSplit.events.question).toEqual({ enabled: true, soundPath: "q.wav" });
+    expect(explicitSplit.events.planReady).toEqual({ enabled: true, soundPath: "plan.wav" });
   });
 
   it("resolves system corner per display platform while preserving explicit corners", () => {
