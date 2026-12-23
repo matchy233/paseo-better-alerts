@@ -3,17 +3,24 @@ import type {
   ElectAlertInput, FloatingClick, FloatingFailure, FloatingOutcome, LoadSoundResult, ReportClientInput, ShowFloatingInput,
   SystemSound,
 } from "../../shared/contracts";
-import type { AlertSettings, FloatingCorner } from "../../shared/settings";
+import type { AlertSettings, ResolvedCorner } from "../../shared/settings";
 import type { ClientId } from "../../shared/ids";
 import type { ResolveApi } from "./observer";
 
 export interface ToastCardRequest {
   card: AlertCard;
   theme: FloatingTheme;
-  corner: FloatingCorner;
+  corner: ResolvedCorner;
   fontFamily: string;
   durationMs: number;
   maxCards: number;
+  onPress(): void;
+}
+
+export type SystemNotificationFailure = "notifications-unsupported" | "notifications-denied" | "notifications-failed";
+
+export interface SystemNotificationRequest {
+  card: AlertCard;
   onPress(): void;
 }
 
@@ -54,8 +61,11 @@ export interface SurfacePort {
   theme(): AlertThemeColors | null;
   hostFontFamily(): string | null;
   showToast(request: ToastCardRequest): boolean;
+  systemNotificationsSupported(): boolean;
+  showSystemNotification(request: SystemNotificationRequest): Promise<SystemNotificationFailure | null>;
   isAgentFocused(target: AgentTarget): boolean;
   desktopPlatform(): string | null;
+  osPlatform(): string | null;
 }
 export type AlertsRuntimeDeps = PresencePort & FloatingPort & SoundPort & SurfacePort & {
   clientId: ClientId;

@@ -11,13 +11,14 @@ export interface PlanContext {
   windowFocused: boolean;
   agentFocused: boolean;
   floatingReady: boolean;
+  systemNotificationReady: boolean;
   source: AlertSource;
 }
 
 export interface AlertPlan {
   /** The sound file to play, "" for the built-in chime, or null for no sound. */
   sound: string | null;
-  visual: "none" | "toast" | "floating";
+  visual: "none" | "toast" | "floating" | "system";
 }
 
 type RuleOutcome = { alert: false } | { alert: true; sound: string | null };
@@ -45,8 +46,14 @@ const NO_ALERT: AlertPlan = { sound: null, visual: "none" };
 
 export const isSilentPlan = (plan: AlertPlan) => plan.sound === null && plan.visual === "none";
 
-function visualFor(settings: AlertSettings, { windowFocused, floatingReady }: PlanContext): AlertPlan["visual"] {
-  return !windowFocused && settings.floatingEnabled && floatingReady ? "floating" : "toast";
+function visualFor(
+  settings: AlertSettings,
+  { windowFocused, floatingReady, systemNotificationReady }: PlanContext,
+): AlertPlan["visual"] {
+  if (windowFocused) return "toast";
+  if (settings.backgroundSurface === "floating") return floatingReady ? "floating" : "toast";
+  if (settings.backgroundSurface === "system") return systemNotificationReady ? "system" : "toast";
+  return "toast";
 }
 
 export function planAlert(settings: AlertSettings, kind: AlertKind, context: PlanContext): AlertPlan {

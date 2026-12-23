@@ -44,6 +44,9 @@ function fixture(agentSnapshot: {
       return { ready: Promise.resolve(), release: vi.fn() };
     }),
     desktopPlatform: vi.fn<AlertsRuntimeDeps["desktopPlatform"]>().mockReturnValue(null),
+    osPlatform: vi.fn<AlertsRuntimeDeps["osPlatform"]>().mockReturnValue("win32"),
+    systemNotificationsSupported: vi.fn<AlertsRuntimeDeps["systemNotificationsSupported"]>().mockReturnValue(true),
+    showSystemNotification: vi.fn<AlertsRuntimeDeps["showSystemNotification"]>().mockResolvedValue(null),
     isWindowFocused: vi.fn(() => false),
     isAgentFocused: vi.fn(() => false),
     theme: vi.fn<AlertsRuntimeDeps["theme"]>().mockReturnValue(theme),
@@ -203,4 +206,33 @@ it("refreshes OS system idle time and passes configured idleTimeoutMs to electio
     hostId: host.hostId,
     idleTimeoutMs: 180_000,
   });
+});
+
+it("shows silent system notifications with custom sound, falls back to toast on denial, and resolves system corner per OS", async () => {
+  const { deps, start, alert } = fixture();
+  deps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ backgroundSurface: "system", floatingCorner: "system" }));
+  deps.osPlatform.mockReturnValue("darwin");
+  const runtime = start();
+
+  await alert();
+  expect(deps.showSystemNotification).toHaveBeenCalledOnce();
+  expect(deps.playAudio).toHaveBeenCalledOnce();
+  expect(deps.showToast).not.toHaveBeenCalled();
+
+  deps.showSystemNotification.mock.calls[0][0].onPress();
+  expect(deps.openTarget).toHaveBeenCalledWith(target);
+
+  deps.showSystemNotification.mockResolvedValueOnce("notifications-denied");
+  await alert();
+  expect(deps.showToast).toHaveBeenCalledWith(expect.objectContaining({ corner: "top-right" }));
+
+  deps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ backgroundSurface: "floating", floatingCorner: "system" }));
+  deps.desktopPlatform.mockReturnValue("win32");
+  deps.osPlatform.mockReturnValue("win32");
+  await alert();
+  expect(deps.showFloating).toHaveBeenCalledWith(expect.objectContaining({ corner: "bottom-right" }));
+
+  expect(await runtime.testSystemNotification()).toEqual({ ok: true });
+  deps.systemNotificationsSupported.mockReturnValueOnce(false);
+  expect(await runtime.testSystemNotification()).toEqual({ ok: false, reason: "notifications-unsupported" });
 });

@@ -2,7 +2,7 @@ import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
 import type { FloatingTheme } from "../../shared/alerts";
 import { CaptureTokenSchema, WindowHandleSchema, type CaptureToken, type WindowHandle } from "../../shared/ids";
-import type { AlertKind, FloatingCorner } from "../../shared/settings";
+import type { AlertKind, ResolvedCorner } from "../../shared/settings";
 
 export interface HelperCard {
   key: string;
@@ -14,7 +14,7 @@ export interface HelperCard {
   body: string;
   hostLabel: string;
   colors: FloatingTheme;
-  corner: FloatingCorner;
+  corner: ResolvedCorner;
   fontFamily: string;
   durationMs: number;
   maxCards: number;

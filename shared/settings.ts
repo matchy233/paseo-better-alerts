@@ -17,9 +17,22 @@ export const ALERT_MODES = ["off", "sound", "visual", "visual-and-sound"] as con
 export const AlertModeSchema = z.enum(ALERT_MODES);
 export type AlertMode = z.infer<typeof AlertModeSchema>;
 
-export const FLOATING_CORNERS = ["bottom-right", "top-right"] as const;
+export const BACKGROUND_SURFACES = ["floating", "system", "in-app"] as const;
+export const BackgroundSurfaceSchema = z.enum(BACKGROUND_SURFACES);
+export type BackgroundSurface = z.infer<typeof BackgroundSurfaceSchema>;
+
+export const RESOLVED_CORNERS = ["bottom-right", "top-right"] as const;
+export const ResolvedCornerSchema = z.enum(RESOLVED_CORNERS);
+export type ResolvedCorner = z.infer<typeof ResolvedCornerSchema>;
+
+export const FLOATING_CORNERS = ["system", ...RESOLVED_CORNERS] as const;
 export const FloatingCornerSchema = z.enum(FLOATING_CORNERS);
 export type FloatingCorner = z.infer<typeof FloatingCornerSchema>;
+
+export function resolveCorner(corner: FloatingCorner, platform: string | null): ResolvedCorner {
+  if (corner !== "system") return corner;
+  return platform === "darwin" ? "top-right" : "bottom-right";
+}
 
 export const AUTO_DISMISS_SECONDS_OPTIONS = [3, 4, 6, 8, 10, 15, 30] as const;
 export const MAX_STACKED_CARDS_OPTIONS = [1, 2, 3, 4, 5, 6] as const;
@@ -45,24 +58,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function migrateLegacySettings(input: unknown): unknown {
-  if (!isRecord(input) || !isRecord(input.events)) return input;
-  const { events } = input;
-  if (events.needsInput === undefined || (events.question !== undefined && events.planReady !== undefined)) return input;
-  return {
-    ...input,
-    events: {
-      ...events,
-      question: events.question ?? events.needsInput,
-      planReady: events.planReady ?? events.needsInput,
-    },
-  };
+  if (!isRecord(input)) return input;
+  let next: Record<string, unknown> = input;
+  if (next.backgroundSurface === undefined && typeof next.floatingEnabled === "boolean") {
+    next = { ...next, backgroundSurface: next.floatingEnabled ? "floating" : "in-app" };
+  }
+  if (isRecord(next.events)) {
+    const { events } = next;
+    if (events.needsInput !== undefined && (events.question === undefined || events.planReady === undefined)) {
+      next = {
+        ...next,
+        events: {
+          ...events,
+          question: events.question ?? events.needsInput,
+          planReady: events.planReady ?? events.needsInput,
+        },
+      };
+    }
+  }
+  return next;
 }
 
 const RawAlertSettingsSchema = z.object({
   mode: AlertModeSchema.default("visual-and-sound"),
   muted: z.boolean().default(false),
-  floatingEnabled: z.boolean().default(true),
-  floatingCorner: FloatingCornerSchema.default("bottom-right"),
+  backgroundSurface: BackgroundSurfaceSchema.default("floating"),
+  floatingCorner: FloatingCornerSchema.default("system"),
   fontFamily: z.string().default(""),
   autoDismissSeconds: z.literal(AUTO_DISMISS_SECONDS_OPTIONS).default(6),
   maxStackedCards: z.literal(MAX_STACKED_CARDS_OPTIONS).default(4),

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ALERT_GLYPH, type FloatingTheme } from "../shared/alerts";
 import { toCssFontFamily } from "../shared/font";
 import { DaemonServerIdSchema, type DaemonServerId } from "../shared/ids";
-import type { ToastCardRequest } from "./runtime/ports";
+import type { SystemNotificationFailure, SystemNotificationRequest, ToastCardRequest } from "./runtime/ports";
 import type { CaptureToken } from "../shared/ids";
 
 // This plugin typechecks without the DOM library. Declare only what this module uses.
@@ -48,10 +48,22 @@ declare const document: DomEventTarget & {
   hasFocus(): boolean;
   createElement(tag: string): DomElement;
 };
+interface DomNotification {
+  onclick: (() => void) | null;
+  close(): void;
+}
+interface DomNotificationConstructor {
+  readonly permission: string;
+  requestPermission(): Promise<string>;
+  new (title: string, options?: { body?: string; silent?: boolean; tag?: string }): DomNotification;
+}
+declare const Notification: DomNotificationConstructor | undefined;
+declare const navigator: { platform?: string; userAgent?: string; userAgentData?: { platform?: string } } | undefined;
 declare const window: DomEventTarget & {
   paseoDesktop?: { platform?: string; invoke?(command: string): Promise<unknown> };
   matchMedia(query: string): { matches: boolean };
   getComputedStyle?(element: DomElement): DomCssStyle;
+  focus?(): void;
 };
 
 const isWeb = () => Platform.OS === "web";
@@ -76,6 +88,53 @@ export function hostFontFamily(): string | null {
 export function desktopPlatform(): string | null {
   if (!isWeb()) return null;
   return window.paseoDesktop?.platform ?? null;
+}
+
+export function osPlatform(): string | null {
+  if (!isWeb()) return null;
+  const desktop = desktopPlatform();
+  if (desktop) return desktop;
+  const raw =
+    (typeof navigator !== "undefined"
+      ? navigator.userAgentData?.platform || navigator.platform || navigator.userAgent
+      : "") ?? "";
+  if (/mac/i.test(raw)) return "darwin";
+  if (/win/i.test(raw)) return "win32";
+  if (/linux/i.test(raw)) return "linux";
+  return null;
+}
+
+export function systemNotificationsSupported(): boolean {
+  return isWeb() && typeof Notification === "function";
+}
+
+export async function showSystemNotification(
+  request: SystemNotificationRequest,
+): Promise<SystemNotificationFailure | null> {
+  if (!systemNotificationsSupported() || typeof Notification !== "function") return "notifications-unsupported";
+  let permission = Notification.permission;
+  if (permission === "default") {
+    try {
+      permission = await Notification.requestPermission();
+    } catch {
+      return "notifications-failed";
+    }
+  }
+  if (permission !== "granted") return "notifications-denied";
+  const { card, onPress } = request;
+  const subtitle = card.hostLabel ? `${card.badge} · ${card.hostLabel}` : card.badge;
+  const body = card.body ? `${subtitle}\n${card.body}` : subtitle;
+  try {
+    const notification = new Notification(card.title, { body, silent: true, tag: card.id });
+    notification.onclick = () => {
+      window.focus?.();
+      notification.close();
+      onPress();
+    };
+    return null;
+  } catch {
+    return "notifications-failed";
+  }
 }
 
 const DesktopDaemonStatusSchema = z.object({ serverId: DaemonServerIdSchema });

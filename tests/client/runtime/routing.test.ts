@@ -3,7 +3,7 @@ import { planAlert, sameComposer } from "../../../client/runtime/routing";
 import { ALERT_KINDS, AlertSettingsSchema, type AlertSettings } from "../../../shared/settings";
 
 const source = { provider: null, projectId: null, subagent: false };
-const context = { windowFocused: false, agentFocused: false, floatingReady: true, source };
+const context = { windowFocused: false, agentFocused: false, floatingReady: true, systemNotificationReady: true, source };
 const settings = AlertSettingsSchema.parse({});
 const plan = (patch: Partial<AlertSettings> = {}, state: Partial<typeof context> = {}) =>
   planAlert({ ...settings, ...patch }, "needsInput", { ...context, ...state });
@@ -22,13 +22,16 @@ it("routes each alert mode and per-event switch", () => {
   }
 });
 
-it("honors mute, focus suppression, and toast fallback", () => {
+it("honors mute, focus suppression, background surface selection, and toast fallback", () => {
   const suppressed = { sound: null, visual: "none" };
   expect(plan({ muted: true })).toEqual(suppressed);
   expect(plan({}, { windowFocused: true, agentFocused: true })).toEqual(suppressed);
   expect(plan({ suppressWhenAgentFocused: false }, { windowFocused: true, agentFocused: true })).toEqual({ sound: "", visual: "toast" });
   expect(plan({}, { windowFocused: true })).toEqual({ sound: "", visual: "toast" });
-  expect(plan({ floatingEnabled: false })).toEqual({ sound: "", visual: "toast" });
+  expect(plan({ backgroundSurface: "in-app" })).toEqual({ sound: "", visual: "toast" });
+  expect(plan({ backgroundSurface: "system" })).toEqual({ sound: "", visual: "system" });
+  expect(plan({ backgroundSurface: "system" }, { windowFocused: true })).toEqual({ sound: "", visual: "toast" });
+  expect(plan({ backgroundSurface: "system" }, { systemNotificationReady: false })).toEqual({ sound: "", visual: "toast" });
   expect(plan({}, { floatingReady: false })).toEqual({ sound: "", visual: "toast" });
 });
 

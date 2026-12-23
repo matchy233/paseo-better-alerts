@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALERT_KINDS, AlertSettingsSchema, stampSettings } from "../../shared/settings";
+import { ALERT_KINDS, AlertSettingsSchema, resolveCorner, stampSettings } from "../../shared/settings";
 
 describe("alert settings", () => {
   it("fills defaults for empty and legacy stored payloads", () => {
@@ -7,7 +7,8 @@ describe("alert settings", () => {
     expect(defaults).toMatchObject({
       mode: "visual-and-sound",
       muted: false,
-      floatingEnabled: true,
+      backgroundSurface: "floating",
+      floatingCorner: "system",
       idleTimeoutMinutes: 0,
       updatedAt: 0,
       events: {
@@ -32,6 +33,8 @@ describe("alert settings", () => {
 
     const legacy = AlertSettingsSchema.parse({
       mode: "sound",
+      floatingEnabled: false,
+      floatingCorner: "bottom-right",
       events: {
         completion: { enabled: true, soundPath: "done.wav" },
         needsInput: { enabled: false, soundPath: "ask.wav" },
@@ -39,17 +42,32 @@ describe("alert settings", () => {
       },
     });
     expect(legacy.updatedAt).toBe(0);
+    expect(legacy.backgroundSurface).toBe("in-app");
+    expect(legacy.floatingCorner).toBe("bottom-right");
     expect(legacy.events.completion).toEqual({ enabled: true, soundPath: "done.wav" });
     expect(legacy.events.needsInput).toEqual({ enabled: false, soundPath: "ask.wav" });
     expect(legacy.events.question).toEqual({ enabled: false, soundPath: "ask.wav" });
     expect(legacy.events.planReady).toEqual({ enabled: false, soundPath: "ask.wav" });
     expect(legacy.events.terminalNeedsInput.enabled).toBe(true);
     expect(legacy.events.terminalFinished.enabled).toBe(false);
+
+    expect(AlertSettingsSchema.parse({ floatingEnabled: true }).backgroundSurface).toBe("floating");
+    expect(AlertSettingsSchema.parse({ floatingEnabled: false, backgroundSurface: "system" }).backgroundSurface).toBe("system");
+  });
+
+  it("resolves system corner per display platform while preserving explicit corners", () => {
+    expect(resolveCorner("system", "darwin")).toBe("top-right");
+    expect(resolveCorner("system", "win32")).toBe("bottom-right");
+    expect(resolveCorner("system", "linux")).toBe("bottom-right");
+    expect(resolveCorner("system", null)).toBe("bottom-right");
+    expect(resolveCorner("top-right", "win32")).toBe("top-right");
+    expect(resolveCorner("bottom-right", "darwin")).toBe("bottom-right");
   });
 
   it("rejects invalid settings values", () => {
     for (const input of [
       { mode: "unknown" },
+      { backgroundSurface: "banner" },
       { floatingCorner: "left" },
       { autoDismissSeconds: 5 },
       { maxStackedCards: 7 },

@@ -11,7 +11,7 @@ import {
 import { useRef } from "react";
 import {
   AUTO_DISMISS_SECONDS_OPTIONS, IDLE_TIMEOUT_MINUTES_OPTIONS, MAX_STACKED_CARDS_OPTIONS, type AlertMode,
-  type FloatingCorner,
+  type BackgroundSurface, type FloatingCorner,
 } from "../../shared/settings";
 import { TestCard } from "./events-tab";
 import type { TabProps } from "./screen";
@@ -22,7 +22,13 @@ const MODE_OPTIONS: { label: string; value: AlertMode }[] = [
   { label: "Visual only", value: "visual" },
   { label: "Visual + sound", value: "visual-and-sound" },
 ];
+const BACKGROUND_SURFACE_OPTIONS: { label: string; value: BackgroundSurface }[] = [
+  { label: "Floating cards", value: "floating" },
+  { label: "System notifications", value: "system" },
+  { label: "In-app only", value: "in-app" },
+];
 const CORNER_OPTIONS: { label: string; value: FloatingCorner }[] = [
+  { label: "System default", value: "system" },
   { label: "Bottom right", value: "bottom-right" },
   { label: "Top right", value: "top-right" },
 ];
@@ -92,18 +98,19 @@ export function GeneralTab(props: TabProps) {
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title="Floating cards">
+      <SettingsSection title="Display">
         <SettingsCard>
-          <SettingsSwitch
-            label="Show floating cards"
-            hint="Cards need Paseo Desktop on Windows or macOS and appear while the Paseo window is not focused."
-            value={values.floatingEnabled}
-            error={errorFor("floatingEnabled")}
-            onValueChange={(floatingEnabled) => update("floatingEnabled", { floatingEnabled })}
+          <SettingsSelect
+            label="When window is in background"
+            hint="Floating cards need Paseo Desktop on Windows or macOS. System notifications join the OS notification queue silently while Better alerts plays your custom sounds."
+            value={values.backgroundSurface}
+            options={BACKGROUND_SURFACE_OPTIONS}
+            error={errorFor("backgroundSurface")}
+            onValueChange={(backgroundSurface) => update("backgroundSurface", { backgroundSurface })}
           />
           <SettingsSelect
             label="Corner"
-            hint="Corner, duration and count also apply to in-app alerts."
+            hint="System default uses top right on macOS and bottom right on Windows and Linux. Corner, duration and count apply to floating and in-app cards."
             value={values.floatingCorner}
             options={CORNER_OPTIONS}
             error={errorFor("floatingCorner")}

@@ -121,6 +121,7 @@ function EventCard(props: {
 export function TestCard({ runtime }: { runtime: AlertsRuntime }) {
   const [toastResult, setToastResult] = useState("");
   const [floatingResult, setFloatingResult] = useState("");
+  const [systemResult, setSystemResult] = useState("");
   return (
     <SettingsSection title="Test">
       <SettingsCard>
@@ -140,6 +141,15 @@ export function TestCard({ runtime }: { runtime: AlertsRuntime }) {
           onPress={() => {
             setFloatingResult("Showing…");
             void runtime.testFloating().then((outcome) => setFloatingResult(describeTest(outcome)));
+          }}
+        />
+        <SettingsAction
+          label="Test system notification"
+          hint={systemResult || "Shows a silent OS notification in the system notification center."}
+          actionLabel="Test"
+          onPress={() => {
+            setSystemResult("Showing…");
+            void runtime.testSystemNotification().then((outcome) => setSystemResult(describeTest(outcome)));
           }}
         />
       </SettingsCard>

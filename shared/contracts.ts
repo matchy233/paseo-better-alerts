@@ -2,7 +2,7 @@ import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { AlertCardSchema, AlertTargetSchema, FloatingThemeSchema } from "./alerts";
 import { CaptureTokenSchema, ClientIdSchema, DaemonServerIdSchema, HostIdSchema } from "./ids";
-import { FloatingCornerSchema } from "./settings";
+import { ResolvedCornerSchema } from "./settings";
 
 export const MAX_SOUND_BYTES = 1_048_576;
 
@@ -31,7 +31,7 @@ export const ShowFloatingInputSchema = z.object({
   clientId: ClientIdSchema,
   card: AlertCardSchema,
   theme: FloatingThemeSchema,
-  corner: FloatingCornerSchema,
+  corner: ResolvedCornerSchema,
   fontFamily: z.string().default(""),
   durationMs: z.number().int().min(1000).max(60000),
   maxCards: z.number().int().min(1).max(6),

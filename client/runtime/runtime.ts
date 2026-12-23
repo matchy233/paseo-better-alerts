@@ -9,9 +9,11 @@ import { createFloatingSession, type FloatingSession } from "./floating-session"
 import { createHostObserver, type AgentInfo, type HostObserver, type HostSummary } from "./observer";
 import { createPresence, type Presence } from "./presence";
 import { isSilentPlan, planAlert, type AlertPlan, type AlertSource } from "./routing";
-import { AlertSettingsSchema, type AlertKind, type AlertSettings } from "../../shared/settings";
+import { AlertSettingsSchema, resolveCorner, type AlertKind, type AlertSettings } from "../../shared/settings";
 import type { HostId, ProjectId, WorkspaceId } from "../../shared/ids";
-import type { AlertsRuntimeDeps, FloatingRequest, FloatingSurface, ToastCardRequest } from "./ports";
+import type {
+  AlertsRuntimeDeps, FloatingRequest, FloatingSurface, SystemNotificationFailure, ToastCardRequest,
+} from "./ports";
 
 export type { AlertsRuntimeDeps, FloatingRequest, FloatingSurface } from "./ports";
 
@@ -22,7 +24,7 @@ export interface SoundOutcome {
 }
 export type TestOutcome =
   | { ok: true }
-  | { ok: false; reason: FloatingFailure | "no-theme" | "no-toast-surface" };
+  | { ok: false; reason: FloatingFailure | SystemNotificationFailure | "no-theme" | "no-toast-surface" };
 
 export interface AlertsRuntime {
   setHosts(hosts: readonly HostSummary[]): void;
@@ -34,6 +36,7 @@ export interface AlertsRuntime {
   testSound(kind: AlertKind, soundPath: string): Promise<SoundOutcome>;
   testToast(): Promise<TestOutcome>;
   testFloating(): Promise<TestOutcome>;
+  testSystemNotification(): Promise<TestOutcome>;
   dispose(): void;
 }
 
@@ -51,13 +54,14 @@ interface PresentationInput {
   theme: AlertThemeColors;
   settings: AlertSettings;
   hostFont: string | null;
+  platform: string | null;
 }
 
-function presentation({ card, theme, settings, hostFont }: PresentationInput): FloatingRequest {
+function presentation({ card, theme, settings, hostFont, platform }: PresentationInput): FloatingRequest {
   return {
     card,
     theme: floatingThemeFor(card.kind, theme),
-    corner: settings.floatingCorner,
+    corner: resolveCorner(settings.floatingCorner, platform),
     fontFamily: toCssFontFamily([settings.fontFamily, hostFont]),
     durationMs: settings.autoDismissSeconds * 1000,
     maxCards: settings.maxStackedCards,
@@ -98,7 +102,7 @@ class Runtime {
     try {
       if (!this.floatingSupported()) return;
       const settings = await this.deps.readSettings();
-      if (!this.lifetime.signal.aborted && settings?.floatingEnabled) await this.floating.prepare();
+      if (!this.lifetime.signal.aborted && settings?.backgroundSurface === "floating") await this.floating.prepare();
     } catch {}
   }
 
@@ -136,6 +140,20 @@ class Runtime {
       });
     } catch {
       return false;
+    }
+  }
+
+  private async showSystemNotification(card: AlertCard): Promise<SystemNotificationFailure | null> {
+    if (this.lifetime.signal.aborted) return "notifications-failed";
+    try {
+      return await this.deps.showSystemNotification({
+        card,
+        onPress: () => {
+          if (!this.lifetime.signal.aborted && card.target) this.deps.openTarget(card.target);
+        },
+      });
+    } catch {
+      return "notifications-failed";
     }
   }
 
@@ -184,6 +202,7 @@ class Runtime {
       agentFocused:
         signal.source === "agent" && this.deps.isAgentFocused(attentionTarget(signal.event, host.hostId)),
       floatingReady: this.floatingSupported(),
+      systemNotificationReady: this.deps.systemNotificationsSupported(),
       source,
     };
   }
@@ -241,10 +260,18 @@ class Runtime {
     surface: AlertPlan["visual"];
   }): Promise<void> {
     const { host, signal, agent, kind, settings, surface } = input;
-    const theme = this.deps.theme();
-    if (!theme || surface === "none") return;
+    if (surface === "none") return;
     const card = this.describe({ host, signal, agent, kind });
-    const request = presentation({ card, theme, settings, hostFont: this.deps.hostFontFamily() });
+    if (surface === "system" && await this.showSystemNotification(card) === null) return;
+    const theme = this.deps.theme();
+    if (!theme) return;
+    const request = presentation({
+      card,
+      theme,
+      settings,
+      hostFont: this.deps.hostFontFamily(),
+      platform: this.deps.osPlatform(),
+    });
     if (surface === "floating" && await this.showFloating(request) === null) return;
     this.showToast(request);
   }
@@ -286,6 +313,7 @@ class Runtime {
       theme,
       settings,
       hostFont: this.deps.hostFontFamily(),
+      platform: this.deps.osPlatform(),
     });
     return this.showToast(request) ? { ok: true } : { ok: false, reason: "no-toast-surface" };
   }
@@ -302,8 +330,16 @@ class Runtime {
         theme,
         settings,
         hostFont: this.deps.hostFontFamily(),
+        platform: this.deps.osPlatform(),
       }),
     );
+    return reason ? { ok: false, reason } : { ok: true };
+  }
+
+  async testSystemNotification(): Promise<TestOutcome> {
+    if (!this.deps.systemNotificationsSupported()) return { ok: false, reason: "notifications-unsupported" };
+    if (this.lifetime.signal.aborted) return { ok: false, reason: "notifications-failed" };
+    const reason = await this.showSystemNotification(sampleCard("completion", ++this.sequence));
     return reason ? { ok: false, reason } : { ok: true };
   }
 
@@ -325,6 +361,7 @@ export function createAlertsRuntime(deps: AlertsRuntimeDeps): AlertsRuntime {
     testSound: runtime.testSound.bind(runtime),
     testToast: runtime.testToast.bind(runtime),
     testFloating: runtime.testFloating.bind(runtime),
+    testSystemNotification: runtime.testSystemNotification.bind(runtime),
     dispose: runtime.dispose.bind(runtime),
   };
 }
