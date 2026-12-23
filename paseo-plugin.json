@@ -1,7 +1,7 @@
 {
   "id": "paseo-better-alerts",
   "name": "Better alerts",
-  "description": "Custom per-event alert sounds, in-app toasts, and floating desktop notification cards across all connected Paseo hosts.",
+  "description": "Custom per-event alert sounds, floating desktop cards, silent system notifications, and in-app toasts across all connected Paseo hosts.",
   "icon": "assets/icon.png",
   "media": [
     "assets/floating-dark.png",
