@@ -14,10 +14,13 @@ const theme = {
 const goodSound = { ok: true, base64: "AA==", mimeType: "audio/mpeg" } as const;
 
 const runtimes: AlertsRuntime[] = [];
-function fixture() {
+function fixture(agentSnapshot: {
+  title?: string | null;
+  pendingPermissions?: readonly { kind?: string }[];
+} = { title: "Agent" }) {
   let observer: AttentionObserver | undefined;
   const api: AttentionApi = {
-    agents: { ref: () => ({ refresh: async () => undefined, current: () => ({ title: "Agent" }) }) },
+    agents: { ref: () => ({ refresh: async () => undefined, current: () => agentSnapshot }) },
     workspaces: { ref: () => ({ refresh: async () => ({ projectId: "p1" }) }) },
     observeEvents: () => ({
       subscribe(next) { observer = next; return () => {}; },
@@ -159,4 +162,24 @@ it("releases presence and window listeners on dispose and ignores clicks afterwa
   expect(presenceRelease).toHaveBeenCalledOnce();
   expect(removeUse).toHaveBeenCalledOnce();
   expect(deps.openTarget).not.toHaveBeenCalled();
+});
+
+it("classifies permission events into needsInput, question, and planReady using the latest pending permission", async () => {
+  const snapshot: { title: string; pendingPermissions: { kind: string }[] } = {
+    title: "Agent",
+    pendingPermissions: [{ kind: "tool" }, { kind: "question" }],
+  };
+  const { deps, start, alert } = fixture(snapshot);
+  start();
+
+  await alert();
+  expect(deps.showToast.mock.calls.at(-1)?.[0].card).toMatchObject({ kind: "question", badge: "Question" });
+
+  snapshot.pendingPermissions = [{ kind: "plan" }];
+  await alert();
+  expect(deps.showToast.mock.calls.at(-1)?.[0].card).toMatchObject({ kind: "planReady", badge: "Plan ready" });
+
+  snapshot.pendingPermissions = [{ kind: "tool" }];
+  await alert();
+  expect(deps.showToast.mock.calls.at(-1)?.[0].card).toMatchObject({ kind: "needsInput", badge: "Needs permission" });
 });

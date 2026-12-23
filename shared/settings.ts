@@ -1,7 +1,15 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 
-export const ALERT_KINDS = ["needsInput", "error", "completion", "terminalNeedsInput", "terminalFinished"] as const;
+export const ALERT_KINDS = [
+  "needsInput",
+  "question",
+  "planReady",
+  "error",
+  "completion",
+  "terminalNeedsInput",
+  "terminalFinished",
+] as const;
 export const AlertKindSchema = z.enum(ALERT_KINDS);
 export type AlertKind = z.infer<typeof AlertKindSchema>;
 
@@ -30,7 +38,25 @@ export const AlertRuleSchema = z.object({
 });
 export type AlertRule = z.infer<typeof AlertRuleSchema>;
 
-export const AlertSettingsSchema = z.object({
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function migrateLegacySettings(input: unknown): unknown {
+  if (!isRecord(input) || !isRecord(input.events)) return input;
+  const { events } = input;
+  if (events.needsInput === undefined || (events.question !== undefined && events.planReady !== undefined)) return input;
+  return {
+    ...input,
+    events: {
+      ...events,
+      question: events.question ?? events.needsInput,
+      planReady: events.planReady ?? events.needsInput,
+    },
+  };
+}
+
+const RawAlertSettingsSchema = z.object({
   mode: AlertModeSchema.default("visual-and-sound"),
   muted: z.boolean().default(false),
   floatingEnabled: z.boolean().default(true),
@@ -46,6 +72,8 @@ export const AlertSettingsSchema = z.object({
   events: z
     .object({
       needsInput: eventSettings(true),
+      question: eventSettings(true),
+      planReady: eventSettings(true),
       error: eventSettings(true),
       completion: eventSettings(false),
       terminalNeedsInput: eventSettings(true),
@@ -53,6 +81,8 @@ export const AlertSettingsSchema = z.object({
     })
     .prefault({}),
 });
+
+export const AlertSettingsSchema = z.preprocess(migrateLegacySettings, RawAlertSettingsSchema);
 export type AlertSettings = z.infer<typeof AlertSettingsSchema>;
 export type AlertSettingsPatch = Partial<Omit<AlertSettings, "updatedAt">>;
 

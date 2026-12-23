@@ -31,7 +31,9 @@ export type AlertCard = z.infer<typeof AlertCardSchema>;
 
 export const ALERT_BADGE: Record<AlertKind, string> = {
   completion: "Completed",
-  needsInput: "Needs input",
+  needsInput: "Needs permission",
+  question: "Question",
+  planReady: "Plan ready",
   error: "Error",
   terminalNeedsInput: "Terminal needs input",
   terminalFinished: "Terminal finished",
@@ -39,6 +41,8 @@ export const ALERT_BADGE: Record<AlertKind, string> = {
 export const ALERT_GLYPH: Record<AlertKind, string> = {
   completion: "✓",
   needsInput: "?",
+  question: "?",
+  planReady: "≡",
   error: "!",
   terminalNeedsInput: ">",
   terminalFinished: "$",
@@ -64,9 +68,11 @@ export interface AlertThemeColors {
 }
 
 export function floatingThemeFor(kind: AlertKind, colors: AlertThemeColors): FloatingTheme {
-  const accent = {
+  const accent: Record<AlertKind, string> = {
     completion: colors.statusSuccess,
     needsInput: colors.statusWarning,
+    question: colors.statusWarning,
+    planReady: colors.statusWarning,
     error: colors.statusDanger,
     terminalNeedsInput: colors.statusWarning,
     terminalFinished: colors.statusSuccess,

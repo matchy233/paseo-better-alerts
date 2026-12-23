@@ -20,6 +20,8 @@ const TONES = {
   completion: "systemGreenColor",
   terminalFinished: "systemGreenColor",
   needsInput: "systemOrangeColor",
+  question: "systemOrangeColor",
+  planReady: "systemOrangeColor",
   terminalNeedsInput: "systemOrangeColor",
   error: "systemRedColor",
 };

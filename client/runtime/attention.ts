@@ -31,6 +31,9 @@ export const TerminalAttentionEventSchema = z.object({
 });
 export type TerminalAttentionEvent = z.infer<typeof TerminalAttentionEventSchema>;
 
+export const PermissionKindSchema = z.enum(["tool", "plan", "question", "mode", "other"]);
+export type PermissionKind = z.infer<typeof PermissionKindSchema>;
+
 export const KIND_BY_TERMINAL_REASON: Record<TerminalAttentionEvent["reason"], AlertKind> = {
   needs_input: "terminalNeedsInput",
   finished: "terminalFinished",
@@ -40,8 +43,17 @@ export type AlertSignal =
   | { source: "agent"; event: AttentionEvent }
   | { source: "terminal"; event: TerminalAttentionEvent };
 
-export const signalKind = (signal: AlertSignal): AlertKind =>
-  signal.source === "agent" ? KIND_BY_REASON[signal.event.reason] : KIND_BY_TERMINAL_REASON[signal.event.reason];
+export function permissionAlertKind(permissionKind: PermissionKind | null | undefined): AlertKind {
+  if (permissionKind === "question") return "question";
+  if (permissionKind === "plan") return "planReady";
+  return "needsInput";
+}
+
+export function signalKind(signal: AlertSignal, permissionKind?: PermissionKind | null): AlertKind {
+  if (signal.source === "terminal") return KIND_BY_TERMINAL_REASON[signal.event.reason];
+  if (signal.event.reason === "permission") return permissionAlertKind(permissionKind);
+  return KIND_BY_REASON[signal.event.reason];
+}
 
 export function signalWorkspaceId(signal: AlertSignal, agentWorkspaceId: WorkspaceId | null): WorkspaceId | null {
   if (signal.source === "terminal") return signal.event.workspaceId ?? null;
@@ -56,7 +68,9 @@ export const KIND_BY_REASON: Record<AttentionEvent["reason"], AlertKind> = {
 
 const DEFAULT_BODY: Record<AlertKind, string> = {
   completion: "Finished",
-  needsInput: "Needs your input",
+  needsInput: "Needs your permission",
+  question: "Asked a question",
+  planReady: "Plan ready for review",
   error: "Turn failed",
   terminalNeedsInput: "Waiting for input",
   terminalFinished: "Command finished",
@@ -87,21 +101,22 @@ export function describeTerminalAlert({ event, host, sequence }: {
   };
 }
 
-export function describeAlert({ event, host, agentTitle, sequence }: {
+export function describeAlert({ event, host, agentTitle, kind, sequence }: {
   event: AttentionEvent;
   host: { hostId: HostId; label: string };
   agentTitle: string | null;
+  kind?: AlertKind;
   sequence: number;
 }): AlertCard {
   const { agentId, notification } = event;
-  const kind = KIND_BY_REASON[event.reason];
+  const resolvedKind = kind ?? KIND_BY_REASON[event.reason];
   const firstLine = notification?.body.split(/[\r\n]/, 1)[0];
   return {
-    id: [host.hostId, agentId, kind, sequence].join(":"),
-    kind,
-    badge: ALERT_BADGE[kind],
+    id: [host.hostId, agentId, resolvedKind, sequence].join(":"),
+    kind: resolvedKind,
+    badge: ALERT_BADGE[resolvedKind],
     title: agentTitle ?? notification?.title ?? "Agent",
-    body: firstLine ? firstLine.slice(0, 140) : DEFAULT_BODY[kind],
+    body: firstLine ? firstLine.slice(0, 140) : DEFAULT_BODY[resolvedKind],
     hostLabel: host.label,
     target: attentionTarget(event, host.hostId),
   };

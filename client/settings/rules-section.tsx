@@ -23,7 +23,7 @@ type RulesKey = "providerRules" | "projectRules";
 type Targets = { status: "loading" } | { status: "error"; error: string } | { status: "ready"; targets: RuleTarget[] };
 
 const RULES_KEY: Record<RuleKind, RulesKey> = { provider: "providerRules", project: "projectRules" };
-const AGENT_KINDS: readonly AlertKind[] = ["needsInput", "error", "completion"];
+const AGENT_KINDS: readonly AlertKind[] = ["needsInput", "question", "planReady", "error", "completion"];
 const ALL_KINDS: readonly AlertKind[] = [...AGENT_KINDS, "terminalNeedsInput", "terminalFinished"];
 const RULE_KINDS: Record<RuleKind, readonly AlertKind[]> = { provider: AGENT_KINDS, project: ALL_KINDS };
 

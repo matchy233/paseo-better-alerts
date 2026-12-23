@@ -1,5 +1,6 @@
 import {
-  ATTENTION_EVENT, AttentionEventSchema, TERMINAL_ATTENTION_EVENT, TerminalAttentionEventSchema, type AlertSignal,
+  ATTENTION_EVENT, AttentionEventSchema, PermissionKindSchema, TERMINAL_ATTENTION_EVENT, TerminalAttentionEventSchema,
+  type AlertSignal, type PermissionKind,
 } from "./attention";
 import {
   ProjectIdSchema, WorkspaceIdSchema, type AgentId, type HostId, type ProjectId, type WorkspaceId,
@@ -35,6 +36,7 @@ export interface AttentionApi {
         provider?: string;
         workspaceId?: string;
         labels?: Readonly<Record<string, string>>;
+        pendingPermissions?: readonly { kind?: string }[];
       } | null;
     };
   };
@@ -48,6 +50,7 @@ export interface AgentInfo {
   provider: string | null;
   workspaceId: WorkspaceId | null;
   subagent: boolean;
+  permissionKind: PermissionKind | null;
 }
 
 const PARENT_AGENT_ID_LABEL = "paseo.parent-agent-id";
@@ -163,11 +166,14 @@ class Observer {
       const agent = ref.current();
       if (!agent) return null;
       const workspaceId = WorkspaceIdSchema.safeParse(agent.workspaceId);
+      const latestPermission = agent.pendingPermissions?.at(-1)?.kind;
+      const permissionKind = PermissionKindSchema.safeParse(latestPermission);
       return {
         title: agent.title ?? null,
         provider: agent.provider ?? null,
         workspaceId: workspaceId.success ? workspaceId.data : null,
         subagent: Boolean(agent.labels?.[PARENT_AGENT_ID_LABEL]),
+        permissionKind: permissionKind.success ? permissionKind.data : null,
       };
     });
   }

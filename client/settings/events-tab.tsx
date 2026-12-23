@@ -17,7 +17,9 @@ import { chosenPath, soundChoice, useSystemSounds } from "./system-sounds";
 import { TEST_FAILURE_TEXT } from "./text";
 
 const KIND_HINT: Record<AlertKind, string> = {
-  needsInput: "Approvals, plans, and questions",
+  needsInput: "When an agent needs tool or mode approval",
+  question: "When an agent asks a clarifying question",
+  planReady: "When an agent presents a plan for review",
   error: "When an agent stops with an error",
   completion: "When an agent completes a turn",
   terminalNeedsInput: "When a terminal command is waiting for input",

@@ -209,36 +209,41 @@ class Runtime {
   private async plan(input: { host: HostSummary; signal: AlertSignal; settings: AlertSettings }) {
     const { host, signal, settings } = input;
     const agent = await this.agentInfo(host, signal);
+    const kind = signalKind(signal, agent?.permissionKind ?? null);
     const source = await this.alertSource({ host, signal, agent, settings });
-    return { agent, plan: planAlert(settings, signalKind(signal), this.planContext({ host, signal, source })) };
+    return { agent, kind, plan: planAlert(settings, kind, this.planContext({ host, signal, source })) };
   }
 
   private async deliver(host: HostSummary, signal: AlertSignal): Promise<void> {
     try {
       const settings = await this.deps.readSettings();
       if (!this.leading() || !settings) return;
-      const kind = signalKind(signal);
-      const { agent, plan } = await this.plan({ host, signal, settings });
+      const { agent, kind, plan } = await this.plan({ host, signal, settings });
       if (!this.leading() || isSilentPlan(plan)) return;
       if (!(await this.presence.isElected(host.hostId)) || !this.leading()) return;
       if (plan.sound !== null) void this.testSound(kind, plan.sound).catch(() => {});
-      await this.deliverCard({ host, signal, agent, settings, surface: plan.visual });
+      await this.deliverCard({ host, signal, agent, kind, settings, surface: plan.visual });
     } catch {}
   }
 
-  private describe(input: { host: HostSummary; signal: AlertSignal; agent: AgentInfo | null }): AlertCard {
-    const { host, signal, agent } = input;
+  private describe(input: { host: HostSummary; signal: AlertSignal; agent: AgentInfo | null; kind: AlertKind }): AlertCard {
+    const { host, signal, agent, kind } = input;
     if (signal.source === "terminal") return describeTerminalAlert({ event: signal.event, host, sequence: ++this.sequence });
-    return describeAlert({ event: signal.event, host, agentTitle: agent?.title ?? null, sequence: ++this.sequence });
+    return describeAlert({ event: signal.event, host, agentTitle: agent?.title ?? null, kind, sequence: ++this.sequence });
   }
 
   private async deliverCard(input: {
-    host: HostSummary; signal: AlertSignal; agent: AgentInfo | null; settings: AlertSettings; surface: AlertPlan["visual"];
+    host: HostSummary;
+    signal: AlertSignal;
+    agent: AgentInfo | null;
+    kind: AlertKind;
+    settings: AlertSettings;
+    surface: AlertPlan["visual"];
   }): Promise<void> {
-    const { host, signal, agent, settings, surface } = input;
+    const { host, signal, agent, kind, settings, surface } = input;
     const theme = this.deps.theme();
     if (!theme || surface === "none") return;
-    const card = this.describe({ host, signal, agent });
+    const card = this.describe({ host, signal, agent, kind });
     const request = presentation({ card, theme, settings, hostFont: this.deps.hostFontFamily() });
     if (surface === "floating" && await this.showFloating(request) === null) return;
     this.showToast(request);

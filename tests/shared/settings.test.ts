@@ -11,24 +11,37 @@ describe("alert settings", () => {
       updatedAt: 0,
       events: {
         needsInput: { enabled: true, soundPath: "" },
+        question: { enabled: true, soundPath: "" },
+        planReady: { enabled: true, soundPath: "" },
         error: { enabled: true, soundPath: "" },
         completion: { enabled: false, soundPath: "" },
         terminalNeedsInput: { enabled: true, soundPath: "" },
         terminalFinished: { enabled: false, soundPath: "" },
       },
     });
-    expect(ALERT_KINDS).toEqual(["needsInput", "error", "completion", "terminalNeedsInput", "terminalFinished"]);
+    expect(ALERT_KINDS).toEqual([
+      "needsInput",
+      "question",
+      "planReady",
+      "error",
+      "completion",
+      "terminalNeedsInput",
+      "terminalFinished",
+    ]);
 
     const legacy = AlertSettingsSchema.parse({
       mode: "sound",
       events: {
         completion: { enabled: true, soundPath: "done.wav" },
-        needsInput: { enabled: true, soundPath: "" },
+        needsInput: { enabled: false, soundPath: "ask.wav" },
         error: { enabled: false, soundPath: "e.wav" },
       },
     });
     expect(legacy.updatedAt).toBe(0);
     expect(legacy.events.completion).toEqual({ enabled: true, soundPath: "done.wav" });
+    expect(legacy.events.needsInput).toEqual({ enabled: false, soundPath: "ask.wav" });
+    expect(legacy.events.question).toEqual({ enabled: false, soundPath: "ask.wav" });
+    expect(legacy.events.planReady).toEqual({ enabled: false, soundPath: "ask.wav" });
     expect(legacy.events.terminalNeedsInput.enabled).toBe(true);
     expect(legacy.events.terminalFinished.enabled).toBe(false);
   });

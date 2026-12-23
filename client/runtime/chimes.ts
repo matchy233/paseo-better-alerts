@@ -20,6 +20,8 @@ export const CHIME_SAMPLE_RATE = 22050;
 const CHIMES: Record<AlertKind, { frequencies: readonly number[]; noteSeconds: number }> = {
   completion: { frequencies: [659.255, 880], noteSeconds: 0.18 },
   needsInput: { frequencies: [587.33, 783.991, 587.33], noteSeconds: 0.14 },
+  question: { frequencies: [523.251, 659.255], noteSeconds: 0.15 },
+  planReady: { frequencies: [523.251, 659.255, 783.991, 1046.502], noteSeconds: 0.10 },
   error: { frequencies: [329.628, 261.626], noteSeconds: 0.20 },
   terminalNeedsInput: { frequencies: [698.456, 698.456], noteSeconds: 0.16 },
   terminalFinished: { frequencies: [523.251, 659.255, 783.991], noteSeconds: 0.12 },
