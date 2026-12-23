@@ -86,12 +86,12 @@ export function createElection(now: () => number = Date.now): Election {
         }
       }
     },
-    elect({ clientId, hostId, idleTimeoutMs }) {
+    elect({ clientId, hostId, idleTimeoutMs = 0 }) {
       const winner = pickWinner(clients, hostId);
       if (!winner) return true;
       const [winnerId, winnerEntry] = winner;
       if (winnerId !== clientId) return false;
-      if (idleTimeoutMs && idleTimeoutMs > 0) {
+      if (idleTimeoutMs > 0) {
         const lastActiveAt = winnerEntry.activeAtMs ?? winnerEntry.attachedAtMs;
         if (now() - lastActiveAt >= idleTimeoutMs) return false;
       }

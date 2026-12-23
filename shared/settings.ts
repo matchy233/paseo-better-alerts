@@ -63,18 +63,16 @@ function migrateLegacySettings(input: unknown): unknown {
   if (next.backgroundSurface === undefined && typeof next.floatingEnabled === "boolean") {
     next = { ...next, backgroundSurface: next.floatingEnabled ? "floating" : "in-app" };
   }
-  if (isRecord(next.events)) {
+  if (isRecord(next.events) && next.events.needsInput !== undefined) {
     const { events } = next;
-    if (events.needsInput !== undefined && (events.question === undefined || events.planReady === undefined)) {
-      next = {
-        ...next,
-        events: {
-          ...events,
-          question: events.question ?? events.needsInput,
-          planReady: events.planReady ?? events.needsInput,
-        },
-      };
-    }
+    next = {
+      ...next,
+      events: {
+        ...events,
+        question: events.question ?? events.needsInput,
+        planReady: events.planReady ?? events.needsInput,
+      },
+    };
   }
   return next;
 }
