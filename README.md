@@ -62,6 +62,14 @@ Use Paseo **0.18.0** or later on each host. Enable plugins in **Settings > Plugi
 For floating cards, install Better alerts on the local daemon of each Windows or macOS computer you use. Keep all copies on the same version.
 
 ```bash
+paseo plugin add matchy233/better-alerts
+```
+
+Or install directly from npm or GitHub:
+
+```bash
+paseo plugin install npm:paseo-better-alerts
+# or
 paseo plugin install git:matchy233/paseo-better-alerts
 ```
 

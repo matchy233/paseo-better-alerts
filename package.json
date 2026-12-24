@@ -1,7 +1,21 @@
 {
   "name": "paseo-better-alerts",
-  "private": true,
   "version": "0.4.0",
+  "description": "Custom per-event alert sounds, floating desktop cards, silent system notifications, and in-app toasts across all connected Paseo hosts.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/matchy233/paseo-better-alerts.git"
+  },
+  "keywords": [
+    "paseo",
+    "paseo-plugin",
+    "alerts",
+    "notifications",
+    "sound",
+    "floating-cards",
+    "desktop"
+  ],
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
