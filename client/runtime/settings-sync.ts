@@ -1,5 +1,5 @@
 import {
-  AlertSettingsSchema, isLegacySettings, isWireLegacySettings, mergeLegacySettings, stampSettings,
+  AlertSettingsSchema, isLegacySettings, isWireLegacySettings, mergeLegacySettings, MIGRATED_FIELDS, stampSettings,
   toLegacySnapshotValues, toLegacyWireSettings, toWireSettings, type AlertSettings, type ResolvedCorner,
 } from "../../shared/settings";
 
@@ -68,6 +68,7 @@ function concreteCornerOf(settings: unknown): ResolvedCorner {
 
 function canonical(value: unknown): unknown {
   if (!value || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(canonical);
   const entries = new Map(Object.entries(value));
   return Object.fromEntries([...entries.keys()].sort().map((key) => [key, canonical(entries.get(key))]));
 }
@@ -93,54 +94,86 @@ function sameLegacyPreferences(
 }
 
 interface RankedSnapshot {
+  stored: StoredSettings;
   raw: unknown;
   values: AlertSettings;
   legacy: boolean;
+  weight: number;
+}
+
+function legacyWeight(stored: StoredSettings, values: AlertSettings): number {
+  if (isWireLegacySnapshot(stored)) return MIGRATED_FIELDS.length + 1;
+  return values.legacyFields?.length ?? 0;
 }
 
 function outranksSnapshot(candidate: RankedSnapshot, best: RankedSnapshot): boolean {
   const candidateAt = updatedAtOf(candidate.values);
   const bestAt = updatedAtOf(best.values);
   if (candidateAt !== bestAt) return candidateAt > bestAt;
-  return best.legacy && !candidate.legacy;
+  return candidate.weight < best.weight;
 }
 
 function pickAuthoritativeEntry(snapshots: readonly StoredSettings[]): RankedSnapshot | null {
   let best: RankedSnapshot | null = null;
-  for (const snapshot of snapshots) {
-    if (!isPersisted(snapshot)) continue;
-    const values = normalizeSnapshotValues(snapshot);
+  for (const stored of snapshots) {
+    if (!isPersisted(stored)) continue;
+    const values = normalizeSnapshotValues(stored);
     if (!values) continue;
-    const candidate: RankedSnapshot = { raw: snapshot.values, values, legacy: isLegacySnapshot(snapshot) };
+    const candidate: RankedSnapshot = {
+      stored,
+      raw: stored.values,
+      values,
+      legacy: isLegacySnapshot(stored),
+      weight: legacyWeight(stored, values),
+    };
     if (!best || outranksSnapshot(candidate, best)) best = candidate;
   }
   return best;
 }
 
+function collectMergeBases(
+  snapshots: readonly StoredSettings[],
+  exclude?: StoredSettings,
+): AlertSettings[] {
+  const candidates: RankedSnapshot[] = [];
+  for (const stored of snapshots) {
+    if (stored === exclude || !isPersisted(stored) || isWireLegacySnapshot(stored)) continue;
+    const values = normalizeSnapshotValues(stored);
+    if (!values) continue;
+    candidates.push({
+      stored,
+      raw: stored.values,
+      values,
+      legacy: isLegacySnapshot(stored),
+      weight: legacyWeight(stored, values),
+    });
+  }
+  candidates.sort((left, right) => {
+    const timeDiff = updatedAtOf(right.values) - updatedAtOf(left.values);
+    if (timeDiff !== 0) return timeDiff;
+    return left.weight - right.weight;
+  });
+  return candidates.map((entry) => entry.values);
+}
+
 function resolveCurrentAuthoritative(
   snapshots: readonly StoredSettings[],
   authoritative: RankedSnapshot,
-  extraBase?: AlertSettings | null,
+  extraSnapshots: readonly StoredSettings[] = [],
 ): AlertSettings {
   if (!authoritative.legacy) return authoritative.values;
-  const newestCurrent = pickAuthoritativeEntry(
-    snapshots.filter((stored) => isPersisted(stored) && !isLegacySnapshot(stored)),
-  );
-  const mergeBase =
-    extraBase && (!newestCurrent || updatedAtOf(extraBase) > updatedAtOf(newestCurrent.values))
-      ? extraBase
-      : newestCurrent?.values ?? null;
-  return mergeBase
-    ? (mergeLegacySettings(mergeBase, authoritative.raw) ?? authoritative.values)
+  const bases = collectMergeBases([...snapshots, ...extraSnapshots], authoritative.stored);
+  return bases.length > 0
+    ? (mergeLegacySettings(bases, authoritative.raw) ?? authoritative.values)
     : authoritative.values;
 }
 
 export function pickAuthoritative(
   snapshots: readonly StoredSettings[],
-  extraBase?: AlertSettings | null,
+  extraSnapshots: readonly StoredSettings[] = [],
 ): AlertSettings | null {
   const authoritative = pickAuthoritativeEntry(snapshots);
-  return authoritative ? resolveCurrentAuthoritative(snapshots, authoritative, extraBase) : null;
+  return authoritative ? resolveCurrentAuthoritative(snapshots, authoritative, extraSnapshots) : null;
 }
 
 function needsSync(
@@ -206,10 +239,14 @@ export interface SettingsRpcClient {
   write(input: { revision: string; values: AlertSettings & { floatingEnabled: boolean } }): Promise<{ status: string }>;
 }
 
+export interface SettingsSyncOptions {
+  resolvePeerSnapshots?: () => Promise<readonly StoredSettings[]>;
+}
+
 /** Wraps host settings RPCs and guards against older 0.3.2 peer bundles overwriting newer fields on equal timestamps. */
 export function createRpcSettingsStore(
   rpcClient: SettingsRpcClient,
-  options?: { resolveMergeBase?: () => Promise<AlertSettings | null> },
+  options?: SettingsSyncOptions,
 ): SettingsStore {
   let lastRead: StoredSettings | null = null;
 
@@ -228,21 +265,20 @@ export function createRpcSettingsStore(
     async write(revision, values) {
       try {
         let next = values;
-        // Older 0.3.2 peer bundles on the shared WINDOW_KEY call write() directly with legacy payloads.
-        if (isLegacySettings(values)) {
+        // Older 0.3.2 peer bundles on the shared WINDOW_KEY call write() directly with wire-legacy payloads.
+        if (isWireLegacySettings(values)) {
           const current = lastRead?.revision === revision ? lastRead : await read();
-          const hasCurrent = Boolean(current && isPersisted(current) && !current.legacy);
-          if (hasCurrent && updatedAtOf(current!.values) >= updatedAtOf(values)) return false;
-          const clusterBase = await options?.resolveMergeBase?.().catch(() => null);
-          if (!hasCurrent && isWireLegacySettings(values) && clusterBase && updatedAtOf(clusterBase) > updatedAtOf(values)) {
-            next = clusterBase;
+          const hasUpgradedCurrent = Boolean(current && isPersisted(current) && !isWireLegacySnapshot(current));
+          if (hasUpgradedCurrent && updatedAtOf(current!.values) >= updatedAtOf(values)) return false;
+          const peers = await options?.resolvePeerSnapshots?.().catch(() => []) ?? [];
+          const clusterSnapshots = [...(current && isPersisted(current) ? [current] : []), ...peers];
+          const newestCluster = !hasUpgradedCurrent ? pickAuthoritative(clusterSnapshots) : null;
+          if (newestCluster && updatedAtOf(newestCluster) > updatedAtOf(values)) {
+            next = newestCluster;
           } else {
-            const mergeBase =
-              hasCurrent && (!clusterBase || updatedAtOf(current!.values) >= updatedAtOf(clusterBase))
-                ? current!.values
-                : clusterBase;
-            const resolved = mergeBase
-              ? mergeLegacySettings(mergeBase, values)
+            const bases = collectMergeBases(clusterSnapshots);
+            const resolved = bases.length > 0
+              ? mergeLegacySettings(bases, values)
               : AlertSettingsSchema.safeParse(values).data ?? null;
             if (!resolved) return false;
             next = resolved;
@@ -300,16 +336,18 @@ export async function toggleMuted(store: SettingsStore, now: () => number = Date
 /** Reconciles ranked stores to the newest persisted copy; returns whether any store was written. */
 export async function reconcileSettings(
   stores: readonly SettingsStore[],
-  options?: { resolveMergeBase?: () => Promise<AlertSettings | null> },
+  options?: SettingsSyncOptions,
 ): Promise<boolean> {
   const entries = (await Promise.all(stores.map(async (store) => ({ store, stored: await readSafely(store) }))))
     .filter((entry): entry is { store: SettingsStore; stored: StoredSettings } => entry.stored !== null);
   const snapshots = entries.map((entry) => entry.stored);
   const authoritative = pickAuthoritativeEntry(snapshots);
   if (!authoritative) return false;
-  // When a legacy edit wins, merge onto the single newest non-legacy snapshot across all peers so hosts converge together.
-  const extraBase = authoritative.legacy ? await options?.resolveMergeBase?.().catch(() => null) : null;
-  const currentTargetValues = resolveCurrentAuthoritative(snapshots, authoritative, extraBase);
+  // When a legacy or partially migrated edit wins, consult all peers so each migrated field resolves from its newest explicit owner.
+  const extraSnapshots = authoritative.legacy
+    ? await options?.resolvePeerSnapshots?.().catch(() => []) ?? []
+    : [];
+  const currentTargetValues = resolveCurrentAuthoritative(snapshots, authoritative, extraSnapshots);
   const writes = entries
     .map((entry) => {
       const targetValues = isWireLegacySnapshot(entry.stored) ? authoritative.values : currentTargetValues;

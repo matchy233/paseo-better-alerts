@@ -390,7 +390,7 @@ describe("reconcileSettings", () => {
     expect(newerFollower.snapshot().values?.idleTimeoutMinutes).toBe(10);
     expect(newerFollower.snapshot().values?.events.question).toEqual({ enabled: false, soundPath: "q.wav" });
 
-    // Even if a 0.3.2 leader calls write() directly on a stale upgraded RPC store, resolveMergeBase preserves newerFollower's fields.
+    // Even if a 0.3.2 leader calls write() directly on a stale upgraded RPC store, resolvePeerSnapshots preserves newerFollower's fields.
     let staleRaw = settingsWith({ muted: false, idleTimeoutMinutes: 0, updatedAt: 500 });
     let staleRev = "r-stale";
     const staleRpcStore = createRpcSettingsStore(
@@ -405,7 +405,7 @@ describe("reconcileSettings", () => {
           return { status: "saved" };
         },
       },
-      { resolveMergeBase: async () => newerFollower.snapshot().values },
+      { resolvePeerSnapshots: async () => [newerFollower.snapshot()] },
     );
     expect(await staleRpcStore.write(staleRev, structuredClone(legacyRaw) as unknown as AlertSettings)).toBe(true);
     expect(staleRaw).toMatchObject({
@@ -416,7 +416,7 @@ describe("reconcileSettings", () => {
       events: expect.objectContaining({ question: { enabled: false, soundPath: "q.wav" } }),
     });
 
-    // Direct legacy writes to a missing upgraded RPC store also merge against resolveMergeBase instead of wiping upgraded fields.
+    // Direct legacy writes to a missing upgraded RPC store also merge against resolvePeerSnapshots instead of wiping upgraded fields.
     let missingRaw: AlertSettings | null = null;
     let missingRev: string = MISSING_REVISION;
     const missingRpcStore = createRpcSettingsStore(
@@ -431,7 +431,7 @@ describe("reconcileSettings", () => {
           return { status: "saved" };
         },
       },
-      { resolveMergeBase: async () => newerFollower.snapshot().values },
+      { resolvePeerSnapshots: async () => [newerFollower.snapshot()] },
     );
     expect(await missingRpcStore.write(MISSING_REVISION, structuredClone(legacyRaw) as unknown as AlertSettings)).toBe(true);
     expect(missingRaw).toMatchObject({
@@ -475,9 +475,13 @@ describe("reconcileSettings", () => {
     // Offline mute toggle via either Command Center or General Settings preserves all migrated fields;
     // explicitly changing corner clears only "corner" so the chosen corner wins while other fields still merge.
     const fromGeneralMute = stampSettings(AlertSettingsSchema.parse(onDiskLegacyFile), { muted: false }, 2200);
-    expect(fromGeneralMute.legacyFields).toEqual(["surface", "corner", "idle", "question", "planReady"]);
+    expect(fromGeneralMute.legacyFields).toEqual([
+      "surface", "corner", "idle", "question", "planReady", "ruleQuestion", "rulePlanReady",
+    ]);
     const withExplicitCorner = stampSettings(fromGeneralMute, { floatingCorner: "top-right" }, 2300);
-    expect(withExplicitCorner.legacyFields).toEqual(["surface", "idle", "question", "planReady"]);
+    expect(withExplicitCorner.legacyFields).toEqual([
+      "surface", "idle", "question", "planReady", "ruleQuestion", "rulePlanReady",
+    ]);
     expect(await toggleMuted(inPlaceUpgraded, () => 2500)).toBe(false);
     expect((await inPlaceUpgraded.read())?.legacy).toBe(true);
     // Explicitly save top-right on the in-place upgraded host while offline.
@@ -524,5 +528,131 @@ describe("reconcileSettings", () => {
 
     // Converges with zero further writes once legacyFields has been cleared.
     expect(await reconcileSettings([inPlaceUpgraded, existingUpgraded.store])).toBe(false);
+  });
+
+  it("merges explicit preferences across partially migrated hosts and keeps single-rule edits scoped away from global events and unrelated rules", async () => {
+    const legacyDisk = (overrides: Record<string, unknown> = {}) => ({
+      mode: "visual-and-sound",
+      muted: false,
+      floatingEnabled: false,
+      floatingCorner: "bottom-right",
+      updatedAt: 500,
+      providerRules: {
+        claude: { name: "Claude", mode: "custom", soundPaths: { needsInput: "n.wav" } },
+        codex: { name: "Codex", mode: "custom", soundPaths: { needsInput: "c.wav" } },
+      },
+      events: {
+        needsInput: { enabled: true, soundPath: "" },
+        error: { enabled: true, soundPath: "" },
+        completion: { enabled: false, soundPath: "" },
+        terminalNeedsInput: { enabled: true, soundPath: "" },
+        terminalFinished: { enabled: false, soundPath: "" },
+      },
+      ...overrides,
+    });
+    const makeInPlaceStore = (initial: Record<string, unknown>) => {
+      let raw: Record<string, unknown> = initial;
+      let rev = `rev:${JSON.stringify(raw)}`;
+      return {
+        store: createRpcSettingsStore({
+          async read() {
+            return { status: "ready", revision: rev, values: AlertSettingsSchema.parse(raw) };
+          },
+          async write(input) {
+            if (input.revision !== rev) return { status: "conflict" };
+            raw = AlertSettingsSchema.parse(input.values);
+            rev = `rev:${JSON.stringify(raw)}`;
+            return { status: "saved" };
+          },
+        }),
+        current: () => AlertSettingsSchema.parse(raw),
+      };
+    };
+
+    // Two hosts upgrade in place: hostA sets idleTimeoutMinutes=10 (still partially migrated), hostB makes a newer offline mute edit.
+    const hostA = makeInPlaceStore(legacyDisk());
+    const hostB = makeInPlaceStore(legacyDisk());
+    const readA = await hostA.store.read();
+    expect(
+      await hostA.store.write(readA!.revision, stampSettings(readA!.values!, { idleTimeoutMinutes: 10 }, 1500)),
+    ).toBe(true);
+    expect(await toggleMuted(hostB.store, () => 2000)).toBe(true);
+
+    expect(await reconcileSettings([hostA.store, hostB.store])).toBe(true);
+    for (const values of [hostA.current(), hostB.current()]) {
+      expect(values.muted).toBe(true);
+      expect(values.idleTimeoutMinutes).toBe(10);
+      expect(values.updatedAt).toBe(2000);
+      expect(values.legacyFields).toEqual([
+        "surface", "corner", "question", "planReady", "ruleQuestion", "rulePlanReady",
+      ]);
+    }
+    expect(await reconcileSettings([hostA.store, hostB.store])).toBe(false);
+
+    // Host B edits only codex's question sound; global "question" marker stays intact and unrelated rules are preserved on reconnect.
+    const readB2 = await hostB.store.read();
+    expect(
+      await hostB.store.write(
+        readB2!.revision,
+        stampSettings(
+          readB2!.values!,
+          {
+            providerRules: {
+              ...readB2!.values!.providerRules,
+              codex: {
+                ...readB2!.values!.providerRules.codex!,
+                soundPaths: { needsInput: "c.wav", question: "codex-q.wav" },
+              },
+            },
+          },
+          2500,
+        ),
+      ),
+    ).toBe(true);
+    expect(hostB.current().legacyFields).toContain("question");
+    expect(hostB.current().legacyFields).toContain("ruleQuestion");
+
+    // Reconnecting with an already-upgraded hostC preserves hostC's disabled global events.question and claude's question sound
+    // while keeping hostA's idleTimeoutMinutes=10 and hostB's codex question sound.
+    const hostC = memoryStore({
+      revision: "r-c",
+      values: settingsWith({
+        muted: false,
+        backgroundSurface: "system",
+        floatingCorner: "system",
+        idleTimeoutMinutes: 5,
+        updatedAt: 1000,
+        providerRules: {
+          claude: { name: "Claude", mode: "custom", soundPaths: { needsInput: "n.wav", question: "claude-q.wav" } },
+          codex: { name: "Codex", mode: "custom", soundPaths: { needsInput: "c.wav", question: "old-codex-q.wav" } },
+        },
+        events: {
+          ...settingsWith().events,
+          question: { enabled: false, soundPath: "global-q.wav" },
+          planReady: { enabled: false, soundPath: "global-p.wav" },
+        },
+      }),
+    });
+
+    expect(await reconcileSettings([hostA.store, hostB.store, hostC.store])).toBe(true);
+    for (const values of [hostA.current(), hostB.current(), hostC.snapshot().values]) {
+      expect(values).toMatchObject({
+        muted: true,
+        updatedAt: 2500,
+        backgroundSurface: "system",
+        floatingCorner: "system",
+        idleTimeoutMinutes: 10,
+        events: expect.objectContaining({
+          question: { enabled: false, soundPath: "global-q.wav" },
+          planReady: { enabled: false, soundPath: "global-p.wav" },
+        }),
+        providerRules: {
+          claude: { name: "Claude", mode: "custom", soundPaths: { needsInput: "n.wav", question: "claude-q.wav" } },
+          codex: { name: "Codex", mode: "custom", soundPaths: { needsInput: "c.wav", question: "codex-q.wav" } },
+        },
+      });
+      expect(values?.legacyFields).toBeUndefined();
+    }
+    expect(await reconcileSettings([hostA.store, hostB.store, hostC.store])).toBe(false);
   });
 });

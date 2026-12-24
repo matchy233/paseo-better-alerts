@@ -6,9 +6,8 @@ import { byRank, createPeerRegistry, leads, type Peer, type PeerRegistry } from 
 import { sameComposer } from "./runtime/routing";
 import type { FloatingSurface } from "./runtime/ports";
 import {
-  isLegacySnapshot, isPersisted, pickAuthoritative, reconcileSettings, type SettingsStore, type StoredSettings,
+  isPersisted, pickAuthoritative, reconcileSettings, type SettingsStore, type StoredSettings,
 } from "./runtime/settings-sync";
-import type { AlertSettings } from "../shared/settings";
 
 /** Shared by every copy in the window, including other builds: change the shape only with a new WINDOW_KEY. */
 export interface WindowPeer extends Peer, FloatingSurface {
@@ -25,14 +24,12 @@ export function peerSettings(peer: WindowPeer): SettingsStore {
   return peer.currentSettings ?? peer.settings;
 }
 
-export async function bestCurrentSettings(shared: AlertsWindow): Promise<AlertSettings | null> {
+export async function peerSettingSnapshots(shared: AlertsWindow): Promise<StoredSettings[]> {
   const peers = shared.registry.peers();
   const ranked = byRank(peers);
   const ordered = [...ranked, ...peers.filter((peer) => !ranked.includes(peer))];
   const snapshots = await Promise.all(ordered.map((peer) => peerSettings(peer).read().catch(() => null)));
-  return pickAuthoritative(
-    snapshots.filter((stored): stored is StoredSettings => stored !== null && isPersisted(stored) && !isLegacySnapshot(stored)),
-  );
+  return snapshots.filter((stored): stored is StoredSettings => stored !== null && isPersisted(stored));
 }
 
 export interface AlertsWindow {
@@ -174,7 +171,7 @@ export async function bootstrapBeforeAttach(
     const ordered = byRank(
       [...ranked, self].map((peer) => ({ peer, rank: () => (peer === self ? nextKey : peer.rank()) })),
     ).map((entry) => entry.peer);
-    await reconcileSettings(ordered.map(peerSettings), { resolveMergeBase: () => bestCurrentSettings(shared) });
+    await reconcileSettings(ordered.map(peerSettings), { resolvePeerSnapshots: () => peerSettingSnapshots(shared) });
     return true;
   }
   const orderedOthers = [...ranked, ...others.filter((peer) => !ranked.includes(peer))];
@@ -194,7 +191,7 @@ export async function syncWindowSettings(shared: AlertsWindow, self: WindowPeer)
   // When a 0.3.2 peer leads, reconcile all ranked peers so upgraded followers merge against the newest upgraded copy.
   const targets = leader === self || !leader.currentSettings ? ranked : [leader, self];
   return (
-    (await reconcileSettings(targets.map(peerSettings), { resolveMergeBase: () => bestCurrentSettings(shared) })) ||
+    (await reconcileSettings(targets.map(peerSettings), { resolvePeerSnapshots: () => peerSettingSnapshots(shared) })) ||
     rescued
   );
 }

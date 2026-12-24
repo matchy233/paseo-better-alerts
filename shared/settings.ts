@@ -53,7 +53,15 @@ export const AlertRuleSchema = z.object({
 });
 export type AlertRule = z.infer<typeof AlertRuleSchema>;
 
-const MIGRATED_FIELDS = ["surface", "corner", "idle", "question", "planReady"] as const;
+export const MIGRATED_FIELDS = [
+  "surface",
+  "corner",
+  "idle",
+  "question",
+  "planReady",
+  "ruleQuestion",
+  "rulePlanReady",
+] as const;
 export type MigratedField = (typeof MIGRATED_FIELDS)[number];
 const MigratedFieldSchema = z.enum(MIGRATED_FIELDS);
 
@@ -136,38 +144,22 @@ export const AlertSettingsSchema = z.preprocess(migrateLegacySettings, RawAlertS
 export type AlertSettings = z.infer<typeof AlertSettingsSchema>;
 export type AlertSettingsPatch = Partial<Omit<AlertSettings, "updatedAt" | "legacyFields">>;
 
-function changedRuleKind(
-  previous: Record<string, AlertRule>,
-  next: Record<string, AlertRule>,
-  kind: "question" | "planReady",
-): boolean {
-  const ids = new Set([...Object.keys(previous), ...Object.keys(next)]);
-  for (const id of ids) {
-    if (previous[id]?.soundPaths[kind] !== next[id]?.soundPaths[kind]) return true;
-  }
-  return false;
-}
-
 function editedMigratedFields(base: AlertSettings, patch: AlertSettingsPatch): Set<MigratedField> {
   const edited = new Set<MigratedField>();
   if (patch.backgroundSurface !== undefined) edited.add("surface");
   if (patch.floatingCorner !== undefined) edited.add("corner");
   if (patch.idleTimeoutMinutes !== undefined) edited.add("idle");
   if (
-    (patch.events &&
-      (patch.events.question.enabled !== base.events.question.enabled ||
-        patch.events.question.soundPath !== base.events.question.soundPath)) ||
-    (patch.providerRules && changedRuleKind(base.providerRules, patch.providerRules, "question")) ||
-    (patch.projectRules && changedRuleKind(base.projectRules, patch.projectRules, "question"))
+    patch.events &&
+    (patch.events.question.enabled !== base.events.question.enabled ||
+      patch.events.question.soundPath !== base.events.question.soundPath)
   ) {
     edited.add("question");
   }
   if (
-    (patch.events &&
-      (patch.events.planReady.enabled !== base.events.planReady.enabled ||
-        patch.events.planReady.soundPath !== base.events.planReady.soundPath)) ||
-    (patch.providerRules && changedRuleKind(base.providerRules, patch.providerRules, "planReady")) ||
-    (patch.projectRules && changedRuleKind(base.projectRules, patch.projectRules, "planReady"))
+    patch.events &&
+    (patch.events.planReady.enabled !== base.events.planReady.enabled ||
+      patch.events.planReady.soundPath !== base.events.planReady.soundPath)
   ) {
     edited.add("planReady");
   }
@@ -212,19 +204,41 @@ function stripLegacyRules(rules: Record<string, AlertRule>): Record<string, Aler
   );
 }
 
+type SplitRuleKind = "question" | "planReady";
+const SPLIT_RULE_FIELD: Record<SplitRuleKind, MigratedField> = {
+  question: "ruleQuestion",
+  planReady: "rulePlanReady",
+};
+
+function legacyFieldSet(values: AlertSettings, raw?: unknown): Set<MigratedField> {
+  if (values.legacyFields !== undefined) return new Set(values.legacyFields);
+  if (raw !== undefined && isWireLegacySettings(raw)) return new Set(MIGRATED_FIELDS);
+  return new Set();
+}
+
 function mergeLegacyRules(
-  current: Record<string, AlertRule>,
+  bases: readonly AlertSettings[],
   incoming: Record<string, AlertRule>,
-  preservedKinds: ReadonlySet<string>,
+  rulesKey: "providerRules" | "projectRules",
+  inheritKinds: readonly SplitRuleKind[],
 ): Record<string, AlertRule> {
-  if (preservedKinds.size === 0) return incoming;
+  if (inheritKinds.length === 0) return incoming;
   return Object.fromEntries(
     Object.entries(incoming).map(([id, rule]) => {
-      const existing = current[id]?.soundPaths;
-      const preserved = existing
-        ? Object.fromEntries(Object.entries(existing).filter(([kind]) => preservedKinds.has(kind)))
-        : {};
-      return [id, { ...rule, soundPaths: { ...rule.soundPaths, ...preserved } }];
+      const mergedSounds = { ...rule.soundPaths };
+      for (const kind of inheritKinds) {
+        if (mergedSounds[kind]) continue;
+        const field = SPLIT_RULE_FIELD[kind];
+        for (const base of bases) {
+          const baseSound = base[rulesKey][id]?.soundPaths[kind];
+          if (baseSound) {
+            mergedSounds[kind] = baseSound;
+            break;
+          }
+          if (!legacyFieldSet(base).has(field)) break;
+        }
+      }
+      return [id, { ...rule, soundPaths: mergedSounds }];
     }),
   );
 }
@@ -275,32 +289,71 @@ export function toLegacyWireSettings(
   };
 }
 
-/** Merges a newer legacy settings object onto current settings without wiping unedited split events or idle/surface/corner options. */
-export function mergeLegacySettings(current: AlertSettings, incomingLegacy: unknown): AlertSettings | null {
+/**
+ * Merges a newer legacy or partially migrated settings object against one or more peer bases (ordered newest-first)
+ * so each unedited migrated feature inherits from the newest peer that explicitly owns it.
+ */
+export function mergeLegacySettings(
+  current: AlertSettings | readonly AlertSettings[],
+  incomingLegacy: unknown,
+): AlertSettings | null {
   const parsed = AlertSettingsSchema.safeParse(incomingLegacy);
   if (!parsed.success) return null;
-  const { legacyFields, ...migrated } = parsed.data;
-  const inherit = new Set<MigratedField>(
-    legacyFields ?? (isWireLegacySettings(incomingLegacy) ? MIGRATED_FIELDS : []),
+  const bases: readonly AlertSettings[] = Array.isArray(current) ? current : [current as AlertSettings];
+  const { legacyFields: _legacy, ...migrated } = parsed.data;
+  const inherit = legacyFieldSet(parsed.data, incomingLegacy);
+  if (inherit.size === 0) return migrated;
+
+  const findOwner = (field: MigratedField): AlertSettings | undefined =>
+    bases.find((base) => !legacyFieldSet(base).has(field));
+
+  const remaining: MigratedField[] = [];
+  const resolveField = <T>(
+    field: MigratedField,
+    fallback: T,
+    fromOwner: (owner: AlertSettings) => T,
+  ): T => {
+    if (!inherit.has(field)) return fallback;
+    const owner = findOwner(field);
+    if (!owner) {
+      remaining.push(field);
+      return fallback;
+    }
+    return fromOwner(owner);
+  };
+
+  const backgroundSurface = resolveField("surface", migrated.backgroundSurface, (owner) =>
+    (owner.backgroundSurface === "floating") === (migrated.backgroundSurface === "floating")
+      ? owner.backgroundSurface
+      : migrated.backgroundSurface,
   );
-  const preservedRuleKinds = new Set<string>([
-    ...(inherit.has("question") ? ["question"] : []),
-    ...(inherit.has("planReady") ? ["planReady"] : []),
-  ]);
-  const sameFloating = (current.backgroundSurface === "floating") === (migrated.backgroundSurface === "floating");
+  const floatingCorner = resolveField("corner", migrated.floatingCorner, (owner) =>
+    owner.floatingCorner === "system" ? "system" : migrated.floatingCorner,
+  );
+  const idleTimeoutMinutes = resolveField("idle", migrated.idleTimeoutMinutes, (owner) => owner.idleTimeoutMinutes);
+  const question = resolveField("question", migrated.events.question, (owner) => owner.events.question);
+  const planReady = resolveField("planReady", migrated.events.planReady, (owner) => owner.events.planReady);
+
+  const inheritRuleKinds: SplitRuleKind[] = [];
+  for (const kind of ["question", "planReady"] as const) {
+    const field = SPLIT_RULE_FIELD[kind];
+    if (!inherit.has(field)) continue;
+    inheritRuleKinds.push(kind);
+    if (!findOwner(field)) remaining.push(field);
+  }
+
   return {
     ...migrated,
-    backgroundSurface:
-      inherit.has("surface") && sameFloating ? current.backgroundSurface : migrated.backgroundSurface,
-    floatingCorner:
-      inherit.has("corner") && current.floatingCorner === "system" ? "system" : migrated.floatingCorner,
-    idleTimeoutMinutes: inherit.has("idle") ? current.idleTimeoutMinutes : migrated.idleTimeoutMinutes,
-    providerRules: mergeLegacyRules(current.providerRules, migrated.providerRules, preservedRuleKinds),
-    projectRules: mergeLegacyRules(current.projectRules, migrated.projectRules, preservedRuleKinds),
+    ...(remaining.length > 0 ? { legacyFields: remaining } : {}),
+    backgroundSurface,
+    floatingCorner,
+    idleTimeoutMinutes,
+    providerRules: mergeLegacyRules(bases, migrated.providerRules, "providerRules", inheritRuleKinds),
+    projectRules: mergeLegacyRules(bases, migrated.projectRules, "projectRules", inheritRuleKinds),
     events: {
       ...migrated.events,
-      ...(inherit.has("question") ? { question: current.events.question } : {}),
-      ...(inherit.has("planReady") ? { planReady: current.events.planReady } : {}),
+      question,
+      planReady,
     },
   };
 }

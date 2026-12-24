@@ -20,7 +20,7 @@ import {
   requestSystemNotificationPermission, showSystemNotification, showToastCard, systemIdleMs, systemNotificationsSupported,
 } from "./web";
 import {
-  bestCurrentSettings, composerFor, floatingPeers, isAgentFocused, peerSettings, type AlertsWindow, type WindowPeer,
+  composerFor, floatingPeers, isAgentFocused, peerSettingSnapshots, peerSettings, type AlertsWindow, type WindowPeer,
 } from "./window";
 
 const randomId = (prefix: string) =>
@@ -33,7 +33,7 @@ export function createSettingsStore(client: PluginClientContext, shared?: Alerts
       read: () => client.rpc(rpc.read, {}),
       write: (input) => client.rpc(rpc.write, input),
     },
-    shared ? { resolveMergeBase: () => bestCurrentSettings(shared) } : undefined,
+    shared ? { resolvePeerSnapshots: () => peerSettingSnapshots(shared) } : undefined,
   );
 }
 
