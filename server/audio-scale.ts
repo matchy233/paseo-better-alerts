@@ -39,7 +39,8 @@ const MARIMBA: readonly [number, number, number][] = [
   [9.2, 0.08, 0.1],
 ];
 
-// Matches benklingner/notification-sounds classic synthesized sounds (MIT).
+// Classic synthesized sound definitions derived from BenKlingner/notification-sounds (client/synth.ts).
+// Copyright (c) 2026 Ben Klingner (MIT License, see LICENSE).
 export const CLASSIC_SOUNDS: readonly ClassicSound[] = [
   {
     id: "chime",
