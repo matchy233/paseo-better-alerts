@@ -4,6 +4,8 @@ Better alerts coordinates alert sounds and cards across all connected Paseo host
 
 ## How multi-host and multi-window election works
 
+![Multi-host and multi-window election flow: Host B coordinates alerts for Host A, routing each alert to the most recently active window and failing over to Host C if Host B disconnects](https://raw.githubusercontent.com/matchy233/paseo-better-alerts/v0.4.0/assets/host-roundtable.webp)
+
 When more than one connected host runs Better alerts, every window automatically elects the same copy as the plugin host using a stable key per daemon (it cannot be picked manually). That plugin host coordinates alerts and owns the active settings for all windows:
 
 - **One alert per event:** among the Paseo desktop and browser windows connected to the event's host, the plugin host picks the window used most recently, or the longest-connected window if none has recent activity. In Paseo Desktop, activity uses OS-wide keyboard and mouse idle time (checked every 5 seconds and before each alert), so working in another app on that computer keeps its Paseo window active. Browser windows track switching to, clicking, or typing in the Paseo tab.
