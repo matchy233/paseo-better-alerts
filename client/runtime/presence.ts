@@ -20,6 +20,7 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
   let onlineIds: HostId[] = [];
   let useTimer: ReturnType<typeof setTimeout> | null = null;
   let usedSinceReport = false;
+  let lastUseAt: number | null = null;
   let lastActivityAt: number | null = null;
   let seededFromSystem = false;
 
@@ -106,12 +107,14 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
   }
 
   function buildReport(used: boolean): ReportClientInput {
+    // Explicit use reports carry elapsed time since the last in-app use, never a newer passive OS poll.
+    const timestamp = used ? lastUseAt : lastActivityAt;
     const idleMs =
-      lastActivityAt === null
+      timestamp === null
         ? used
           ? 0
           : undefined
-        : Math.max(0, Math.round(Date.now() - lastActivityAt));
+        : Math.max(0, Math.round(Date.now() - timestamp));
     return idleMs === undefined
       ? { clientId, used, hostIds: onlineIds }
       : { clientId, used, idleMs, hostIds: onlineIds };
@@ -138,7 +141,9 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
 
   function onUse(): void {
     if (signal.aborted) return;
-    lastActivityAt = Date.now();
+    const now = Date.now();
+    lastUseAt = now;
+    lastActivityAt = now;
     if (useTimer) {
       usedSinceReport = true;
       return;

@@ -58,6 +58,7 @@ function fixture(agentSnapshot: {
     openPresence: vi.fn<AlertsRuntimeDeps["openPresence"]>(() => ({ ready: Promise.resolve(), release: presenceRelease })),
     reportClient: vi.fn<AlertsRuntimeDeps["reportClient"]>().mockResolvedValue(undefined),
     electAlert: vi.fn<AlertsRuntimeDeps["electAlert"]>().mockResolvedValue(true),
+    systemIdleMs: vi.fn<NonNullable<AlertsRuntimeDeps["systemIdleMs"]>>().mockResolvedValue(null),
     onWindowUse: vi.fn<AlertsRuntimeDeps["onWindowUse"]>((listener) => {
       onUseListener = listener;
       return removeUse;
@@ -260,6 +261,7 @@ it("hashes eventKeys with SHA-256 without leaking plaintext content and stays id
 
 it("reports elapsed idleMs on trailing use flushes instead of fabricating fresh activity", async () => {
   const { deps, start, useWindow } = fixture();
+  deps.systemIdleMs.mockResolvedValue(0);
   start();
   deps.reportClient.mockClear();
 
@@ -270,7 +272,9 @@ it("reports elapsed idleMs on trailing use flushes instead of fabricating fresh 
   useWindow();
   deps.reportClient.mockClear();
 
+  // A passive OS activity poll fires before the trailing use flush; it must not turn OS activity into used: true.
   await vi.advanceTimersByTimeAsync(4_900);
+  expect(deps.reportClient).toHaveBeenCalledWith(expect.objectContaining({ used: false, idleMs: 0 }));
   expect(deps.reportClient).toHaveBeenCalledWith(expect.objectContaining({ used: true, idleMs: 4_900 }));
 });
 
