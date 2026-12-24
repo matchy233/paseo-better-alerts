@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { AlertSettingsSchema, toWireSettings, type AlertSettings } from "../../../shared/settings";
+import { z } from "zod";
+import { AlertSettingsSchema, type AlertSettings } from "../../../shared/settings";
 import {
-  effectiveSettings, MISSING_REVISION, parseStoredSettings, reconcileSettings, toggleMuted, type SettingsStore,
-  type StoredSettings,
+  createRpcSettingsStore, effectiveSettings, MISSING_REVISION, parseStoredSettings, reconcileSettings, toggleMuted,
+  type SettingsStore, type StoredSettings,
 } from "../../../client/runtime/settings-sync";
 
 interface MemoryStoreOptions {
@@ -182,74 +183,126 @@ describe("reconcileSettings", () => {
     expect(invalid.snapshot().values).toEqual(saved);
   });
 
-  it("keeps upgraded settings intact when syncing with an older daemon that strips new fields", async () => {
-    // Simulate an older 0.3.2 daemon that keeps floatingEnabled/updatedAt/5 events and strips new fields.
-    let oldRaw: Record<string, unknown> = {
-      mode: "visual-and-sound",
-      muted: false,
-      floatingEnabled: true,
-      floatingCorner: "bottom-right",
-      updatedAt: 500,
-      events: {
-        needsInput: { enabled: true, soundPath: "" },
-        error: { enabled: true, soundPath: "" },
-        completion: { enabled: false, soundPath: "" },
-        terminalNeedsInput: { enabled: true, soundPath: "" },
-        terminalFinished: { enabled: false, soundPath: "" },
-      },
-    };
+  it("reconciles cleanly with an unmodified 0.3.2 peer bundle and daemon without losing split settings or failing on system corner", async () => {
+    // Exact 0.3.2 server schema: concrete floatingCorner enum, floatingEnabled boolean, 5-key rule soundPaths.
+    const LegacyAlertKindSchema = z.enum([
+      "needsInput",
+      "error",
+      "completion",
+      "terminalNeedsInput",
+      "terminalFinished",
+    ]);
+    const LegacyEventSchema = (enabled: boolean) =>
+      z.object({ enabled: z.boolean().default(enabled), soundPath: z.string().default("") }).prefault({});
+    const LegacyRuleSchema = z.object({
+      name: z.string().default(""),
+      mode: z.enum(["custom", "silent", "off"]).default("custom"),
+      soundPaths: z.partialRecord(LegacyAlertKindSchema, z.string()).default({}),
+    });
+    const LegacySettingsSchema = z.object({
+      mode: z.enum(["off", "sound", "visual", "visual-and-sound"]).default("visual-and-sound"),
+      muted: z.boolean().default(false),
+      floatingEnabled: z.boolean().default(true),
+      floatingCorner: z.enum(["bottom-right", "top-right"]).default("bottom-right"),
+      fontFamily: z.string().default(""),
+      autoDismissSeconds: z.literal([3, 4, 6, 8, 10, 15, 30]).default(6),
+      maxStackedCards: z.literal([1, 2, 3, 4, 5, 6]).default(4),
+      suppressWhenAgentFocused: z.boolean().default(true),
+      includeSubagents: z.boolean().default(true),
+      providerRules: z.record(z.string(), LegacyRuleSchema).default({}),
+      projectRules: z.record(z.string(), LegacyRuleSchema).default({}),
+      updatedAt: z.number().int().nonnegative().default(0),
+      events: z
+        .object({
+          needsInput: LegacyEventSchema(true),
+          error: LegacyEventSchema(true),
+          completion: LegacyEventSchema(false),
+          terminalNeedsInput: LegacyEventSchema(true),
+          terminalFinished: LegacyEventSchema(false),
+        })
+        .prefault({}),
+    });
+
+    // Unmodified 0.3.2 peer: read() never sets `legacy: true` and write() never calls `toWireSettings`.
+    let oldRaw = LegacySettingsSchema.parse({ floatingEnabled: true, floatingCorner: "top-right", updatedAt: 500 });
     let oldRevision = `rev:${JSON.stringify(oldRaw)}`;
-    const oldWrites: unknown[] = [];
+    let oldWriteCalls = 0;
     const oldLeader: SettingsStore = {
       async read() {
-        return parseStoredSettings({ status: "ready", revision: oldRevision, values: structuredClone(oldRaw) });
+        return { revision: oldRevision, values: structuredClone(oldRaw) as unknown as AlertSettings };
       },
       async write(expectedRevision, next) {
+        oldWriteCalls++;
         if (expectedRevision !== oldRevision) return false;
-        const wire = toWireSettings(next);
-        oldWrites.push(wire);
-        oldRaw = {
-          mode: wire.mode,
-          muted: wire.muted,
-          floatingEnabled: wire.floatingEnabled,
-          floatingCorner: wire.floatingCorner,
-          updatedAt: wire.updatedAt,
-          events: {
-            needsInput: wire.events.needsInput,
-            error: wire.events.error,
-            completion: wire.events.completion,
-            terminalNeedsInput: wire.events.terminalNeedsInput,
-            terminalFinished: wire.events.terminalFinished,
-          },
-        };
+        const parsed = LegacySettingsSchema.safeParse(next);
+        if (!parsed.success) return false;
+        oldRaw = parsed.data;
         oldRevision = `rev:${JSON.stringify(oldRaw)}`;
         return true;
       },
     };
 
-    const upgradedValues = settingsWith({
-      backgroundSurface: "in-app",
-      floatingCorner: "bottom-right",
+    // Real current SettingsStore backed by a current-schema daemon.
+    let newRaw = settingsWith({
+      muted: true,
+      backgroundSurface: "system",
+      floatingCorner: "system",
       idleTimeoutMinutes: 5,
       updatedAt: 1000,
+      providerRules: {
+        claude: { name: "Claude", mode: "custom", soundPaths: { needsInput: "n.wav", question: "q.wav" } },
+      },
       events: {
         ...settingsWith().events,
         question: { enabled: false, soundPath: "q.wav" },
         planReady: { enabled: true, soundPath: "p.wav" },
       },
     });
-    const upgradedFollower = memoryStore({ revision: "r-new", values: upgradedValues });
+    let newRevision = `rev:${JSON.stringify(newRaw)}`;
+    const upgradedStore = createRpcSettingsStore({
+      async read() {
+        return { status: "ready", revision: newRevision, values: structuredClone(newRaw) };
+      },
+      async write(input) {
+        if (input.revision !== newRevision) return { status: "conflict" };
+        newRaw = AlertSettingsSchema.parse(input.values);
+        newRevision = `rev:${JSON.stringify(newRaw)}`;
+        return { status: "saved" };
+      },
+    });
 
-    // Cycle 1: upgraded follower propagates to older leader (preserving floatingEnabled: false on wire).
-    expect(await reconcileSettings([oldLeader, upgradedFollower.store])).toBe(true);
+    // Cycle 1: upgraded follower propagates muted/floatingEnabled/rules cleanly to 0.3.2 leader even with floatingCorner: "system".
+    expect(await reconcileSettings([oldLeader, upgradedStore])).toBe(true);
+    expect(oldRaw.muted).toBe(true);
     expect(oldRaw.floatingEnabled).toBe(false);
+    expect(oldRaw.floatingCorner).toBe("top-right");
     expect(oldRaw.updatedAt).toBe(1000);
-    expect(upgradedFollower.writes).toHaveLength(0);
+    expect(oldRaw.providerRules.claude.soundPaths).toEqual({ needsInput: "n.wav" });
+    expect(oldWriteCalls).toBe(1);
 
-    // Cycle 2+: equal-timestamp reconciliation still prefers upgraded non-legacy snapshot and converges without clobbering.
-    await reconcileSettings([oldLeader, upgradedFollower.store]);
-    expect(upgradedFollower.snapshot().values).toEqual(upgradedValues);
-    expect(upgradedFollower.writes).toHaveLength(0);
-    expect(await reconcileSettings([oldLeader, upgradedFollower.store])).toBe(false);
+    // Cycle 2: equal-timestamp reconciliation converges with zero extra writes and keeps upgraded settings intact.
+    expect(await reconcileSettings([oldLeader, upgradedStore])).toBe(false);
+    expect(oldWriteCalls).toBe(1);
+    expect(newRaw.floatingCorner).toBe("system");
+    expect(newRaw.backgroundSurface).toBe("system");
+    expect(newRaw.idleTimeoutMinutes).toBe(5);
+    expect(newRaw.events.question).toEqual({ enabled: false, soundPath: "q.wav" });
+
+    // If the 0.3.2 bundle itself runs reconcileSettings on equal timestamps and tries to overwrite upgradedStore, write() blocks it.
+    expect(await upgradedStore.write(newRevision, structuredClone(oldRaw) as unknown as AlertSettings)).toBe(false);
+    expect(newRaw.idleTimeoutMinutes).toBe(5);
+    expect(newRaw.events.question).toEqual({ enabled: false, soundPath: "q.wav" });
+
+    // Toggling mute against the 0.3.2 leader succeeds and merges onto the upgraded peer without losing new-only fields.
+    expect(await toggleMuted(oldLeader, () => 2000)).toBe(false);
+    expect(oldRaw.muted).toBe(false);
+    expect(oldRaw.updatedAt).toBe(2000);
+    expect(await reconcileSettings([oldLeader, upgradedStore])).toBe(true);
+    expect(newRaw.muted).toBe(false);
+    expect(newRaw.updatedAt).toBe(2000);
+    expect(newRaw.backgroundSurface).toBe("system");
+    expect(newRaw.idleTimeoutMinutes).toBe(5);
+    expect(newRaw.events.question).toEqual({ enabled: false, soundPath: "q.wav" });
+    expect(newRaw.providerRules.claude.soundPaths).toEqual({ needsInput: "n.wav", question: "q.wav" });
   });
 });

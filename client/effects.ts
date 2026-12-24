@@ -9,8 +9,8 @@ import {
 import { leads } from "./runtime/peers";
 import type { AlertsRuntimeDeps } from "./runtime/ports";
 import type { AlertsRuntime } from "./runtime/runtime";
-import { effectiveSettings, parseStoredSettings, type SettingsStore } from "./runtime/settings-sync";
-import { JUMP_SCREEN_ID, SETTINGS_ID, SETTINGS_SCREEN_ID, toWireSettings } from "../shared/settings";
+import { createRpcSettingsStore, effectiveSettings, type SettingsStore } from "./runtime/settings-sync";
+import { JUMP_SCREEN_ID, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
 import type { MountedWindow } from "./mounted-window";
 import {
@@ -24,22 +24,10 @@ const randomId = (prefix: string) =>
 
 export function createSettingsStore(client: PluginClientContext): SettingsStore {
   const rpc = settingsRpc(SETTINGS_ID);
-  return {
-    async read() {
-      try {
-        return parseStoredSettings(await client.rpc(rpc.read, {}));
-      } catch {
-        return null;
-      }
-    },
-    async write(revision, values) {
-      try {
-        return (await client.rpc(rpc.write, { revision, values: toWireSettings(values) })).status === "saved";
-      } catch {
-        return false;
-      }
-    },
-  };
+  return createRpcSettingsStore({
+    read: () => client.rpc(rpc.read, {}),
+    write: (input) => client.rpc(rpc.write, input),
+  });
 }
 
 /** `current` is read on every call: the runtime is created after the peer, because its deps need the peer. */

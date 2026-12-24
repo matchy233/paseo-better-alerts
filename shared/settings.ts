@@ -120,9 +120,81 @@ export function stampSettings(base: AlertSettings, patch: AlertSettingsPatch, no
   return { ...base, ...patch, updatedAt: Math.max(Math.floor(now), base.updatedAt + 1) };
 }
 
+const LEGACY_ALERT_KINDS = new Set<string>([
+  "needsInput",
+  "error",
+  "completion",
+  "terminalNeedsInput",
+  "terminalFinished",
+]);
+
+function stripLegacyRules(rules: Record<string, AlertRule>): Record<string, AlertRule> {
+  return Object.fromEntries(
+    Object.entries(rules).map(([id, rule]) => [
+      id,
+      {
+        ...rule,
+        soundPaths: Object.fromEntries(
+          Object.entries(rule.soundPaths).filter(([kind]) => LEGACY_ALERT_KINDS.has(kind)),
+        ),
+      },
+    ]),
+  );
+}
+
+function mergeLegacyRules(
+  current: Record<string, AlertRule>,
+  incoming: Record<string, AlertRule>,
+): Record<string, AlertRule> {
+  return Object.fromEntries(
+    Object.entries(incoming).map(([id, rule]) => {
+      const existing = current[id]?.soundPaths;
+      const preserved = existing
+        ? Object.fromEntries(Object.entries(existing).filter(([kind]) => !LEGACY_ALERT_KINDS.has(kind)))
+        : {};
+      return [id, { ...rule, soundPaths: { ...preserved, ...rule.soundPaths } }];
+    }),
+  );
+}
+
 /** Includes legacy floatingEnabled alongside backgroundSurface so older daemons do not default it to true. */
 export function toWireSettings(values: AlertSettings): AlertSettings & { floatingEnabled: boolean } {
   return { ...values, floatingEnabled: values.backgroundSurface === "floating" };
+}
+
+/** Adapts current settings so 0.3.2 daemons (concrete corner enum, 5-key rule soundPaths, floatingEnabled) accept writes. */
+export function toLegacyWireSettings(
+  values: AlertSettings,
+  fallbackCorner: ResolvedCorner = "bottom-right",
+): AlertSettings & { floatingEnabled: boolean } {
+  return {
+    ...values,
+    floatingEnabled: values.backgroundSurface === "floating",
+    floatingCorner: values.floatingCorner === "system" ? fallbackCorner : values.floatingCorner,
+    providerRules: stripLegacyRules(values.providerRules),
+    projectRules: stripLegacyRules(values.projectRules),
+  };
+}
+
+/** Merges a newer legacy settings object onto current settings without wiping split events or idle/surface options. */
+export function mergeLegacySettings(current: AlertSettings, incomingLegacy: unknown): AlertSettings | null {
+  const parsed = AlertSettingsSchema.safeParse(incomingLegacy);
+  if (!parsed.success) return null;
+  const migrated = parsed.data;
+  const sameFloating = (current.backgroundSurface === "floating") === (migrated.backgroundSurface === "floating");
+  return {
+    ...migrated,
+    backgroundSurface: sameFloating ? current.backgroundSurface : migrated.backgroundSurface,
+    floatingCorner: current.floatingCorner === "system" ? "system" : migrated.floatingCorner,
+    idleTimeoutMinutes: current.idleTimeoutMinutes,
+    providerRules: mergeLegacyRules(current.providerRules, migrated.providerRules),
+    projectRules: mergeLegacyRules(current.projectRules, migrated.projectRules),
+    events: {
+      ...migrated.events,
+      question: current.events.question,
+      planReady: current.events.planReady,
+    },
+  };
 }
 
 export const SETTINGS_ID = "alerts";

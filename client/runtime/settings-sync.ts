@@ -1,4 +1,7 @@
-import { AlertSettingsSchema, isLegacySettings, stampSettings, type AlertSettings } from "../../shared/settings";
+import {
+  AlertSettingsSchema, isLegacySettings, mergeLegacySettings, stampSettings, toLegacyWireSettings, toWireSettings,
+  type AlertSettings, type ResolvedCorner,
+} from "../../shared/settings";
 
 // Paseo's PluginSettingsStore returns revision "missing" when alerts.json does not exist on disk.
 export const MISSING_REVISION = "missing";
@@ -31,8 +34,29 @@ export function isPersisted(stored: StoredSettings): stored is PersistedSettings
 }
 
 // Older WindowPeer builds omit updatedAt; normalize missing values to 0.
-function updatedAtOf(settings: AlertSettings): number {
-  return settings.updatedAt ?? 0;
+export function updatedAtOf(settings: unknown): number {
+  if (!settings || typeof settings !== "object") return 0;
+  const value = (settings as { updatedAt?: unknown }).updatedAt;
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+export function isLegacySnapshot(stored: StoredSettings): boolean {
+  return Boolean(stored.legacy) || (stored.values !== null && isLegacySettings(stored.values));
+}
+
+function normalizeSnapshotValues(stored: StoredSettings): AlertSettings | null {
+  if (stored.values === null) return null;
+  if (!isLegacySettings(stored.values)) return stored.values;
+  const parsed = AlertSettingsSchema.safeParse(stored.values);
+  return parsed.success ? parsed.data : null;
+}
+
+function concreteCornerOf(settings: unknown): ResolvedCorner {
+  if (settings && typeof settings === "object") {
+    const corner = (settings as { floatingCorner?: unknown }).floatingCorner;
+    if (corner === "bottom-right" || corner === "top-right") return corner;
+  }
+  return "bottom-right";
 }
 
 function canonical(value: unknown): unknown {
@@ -47,29 +71,95 @@ function samePreferences(left: AlertSettings, right: AlertSettings): boolean {
   return JSON.stringify(canonical(leftPrefs)) === JSON.stringify(canonical(rightPrefs));
 }
 
-function outranksSnapshot(candidate: PersistedSettings, best: PersistedSettings): boolean {
+function legacyProjection(settings: AlertSettings, fallbackCorner: ResolvedCorner): unknown {
+  const wire = toLegacyWireSettings(settings, fallbackCorner);
+  const {
+    updatedAt: _updatedAt,
+    backgroundSurface: _surface,
+    idleTimeoutMinutes: _idle,
+    events,
+    ...rest
+  } = wire;
+  const { question: _q, planReady: _p, ...legacyEvents } = events;
+  return canonical({ ...rest, events: legacyEvents });
+}
+
+function sameLegacyPreferences(
+  authoritative: AlertSettings,
+  target: AlertSettings,
+  fallbackCorner: ResolvedCorner,
+): boolean {
+  return JSON.stringify(legacyProjection(authoritative, fallbackCorner)) ===
+    JSON.stringify(legacyProjection(target, fallbackCorner));
+}
+
+interface RankedSnapshot {
+  raw: unknown;
+  values: AlertSettings;
+  legacy: boolean;
+}
+
+function outranksSnapshot(candidate: RankedSnapshot, best: RankedSnapshot): boolean {
   const candidateAt = updatedAtOf(candidate.values);
   const bestAt = updatedAtOf(best.values);
   if (candidateAt !== bestAt) return candidateAt > bestAt;
-  return Boolean(best.legacy) && !candidate.legacy;
+  return best.legacy && !candidate.legacy;
+}
+
+function pickAuthoritativeEntry(snapshots: readonly StoredSettings[]): RankedSnapshot | null {
+  let best: RankedSnapshot | null = null;
+  for (const snapshot of snapshots) {
+    if (!isPersisted(snapshot)) continue;
+    const values = normalizeSnapshotValues(snapshot);
+    if (!values) continue;
+    const candidate: RankedSnapshot = { raw: snapshot.values, values, legacy: isLegacySnapshot(snapshot) };
+    if (!best || outranksSnapshot(candidate, best)) best = candidate;
+  }
+  return best;
 }
 
 export function pickAuthoritative(snapshots: readonly StoredSettings[]): AlertSettings | null {
-  let best: PersistedSettings | null = null;
-  for (const snapshot of snapshots) {
-    if (!isPersisted(snapshot)) continue;
-    if (!best || outranksSnapshot(snapshot, best)) best = snapshot;
-  }
-  return best?.values ?? null;
+  return pickAuthoritativeEntry(snapshots)?.values ?? null;
 }
 
-function needsSync(store: SettingsStore, authoritative: AlertSettings, target: StoredSettings, sourceKey: string): boolean {
+function needsSync(
+  store: SettingsStore,
+  authoritative: AlertSettings,
+  target: StoredSettings,
+  sourceKey: string,
+): boolean {
   if (!isPersisted(target)) return true;
-  if (samePreferences(authoritative, target.values) && updatedAtOf(target.values) === updatedAtOf(authoritative)) {
+  const targetValues = normalizeSnapshotValues(target);
+  if (!targetValues) return true;
+  if (isLegacySnapshot(target)) {
+    const corner = concreteCornerOf(target.values);
+    if (
+      sameLegacyPreferences(authoritative, targetValues, corner) &&
+      updatedAtOf(targetValues) === updatedAtOf(authoritative)
+    ) {
+      return false;
+    }
+  } else if (
+    samePreferences(authoritative, targetValues) &&
+    updatedAtOf(targetValues) === updatedAtOf(authoritative)
+  ) {
     return false;
   }
   const tried = triedSyncState.get(store);
   return !tried || tried.revision !== target.revision || tried.sourceKey !== sourceKey;
+}
+
+async function writeCompatible(
+  store: SettingsStore,
+  target: StoredSettings,
+  values: AlertSettings,
+): Promise<boolean> {
+  if (isLegacySnapshot(target)) {
+    return store.write(target.revision, toLegacyWireSettings(values, concreteCornerOf(target.values))).catch(() => false);
+  }
+  const saved = await store.write(target.revision, values).catch(() => false);
+  if (saved || isPersisted(target)) return saved;
+  return store.write(target.revision, toLegacyWireSettings(values)).catch(() => false);
 }
 
 const readSafely = (store: SettingsStore) => store.read().catch(() => null);
@@ -85,10 +175,59 @@ export function parseStoredSettings(result: { status: string; revision: string; 
     : { revision: result.revision, values: parsed.data };
 }
 
+export interface SettingsRpcClient {
+  read(): Promise<{ status: string; revision: string; values?: unknown }>;
+  write(input: { revision: string; values: AlertSettings & { floatingEnabled: boolean } }): Promise<{ status: string }>;
+}
+
+/** Wraps host settings RPCs and guards against older 0.3.2 peer bundles overwriting newer fields on equal timestamps. */
+export function createRpcSettingsStore(rpcClient: SettingsRpcClient): SettingsStore {
+  let lastRead: StoredSettings | null = null;
+
+  async function read(): Promise<StoredSettings | null> {
+    try {
+      const stored = parseStoredSettings(await rpcClient.read());
+      lastRead = stored;
+      return stored;
+    } catch {
+      return null;
+    }
+  }
+
+  return {
+    read,
+    async write(revision, values) {
+      try {
+        let next = values;
+        // Older 0.3.2 peer bundles on the shared WINDOW_KEY call write() directly with legacy payloads.
+        if (isLegacySettings(values)) {
+          const current = lastRead?.revision === revision ? lastRead : await read();
+          if (current && isPersisted(current) && !current.legacy) {
+            if (updatedAtOf(current.values) >= updatedAtOf(values)) return false;
+            const merged = mergeLegacySettings(current.values, values);
+            if (!merged) return false;
+            next = merged;
+          } else {
+            const parsed = AlertSettingsSchema.safeParse(values);
+            if (!parsed.success) return false;
+            next = parsed.data;
+          }
+        }
+        const saved = (await rpcClient.write({ revision, values: toWireSettings(next) })).status === "saved";
+        if (saved) lastRead = null;
+        return saved;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
 /** Resolves stored values, falling back to schema defaults only for an uninitialized missing store. */
 export function effectiveSettings(stored: StoredSettings | null): AlertSettings | null {
   if (!stored) return null;
-  if (stored.values) return stored.values;
+  const normalized = normalizeSnapshotValues(stored);
+  if (normalized) return normalized;
   return stored.revision === MISSING_REVISION ? AlertSettingsSchema.parse({}) : null;
 }
 
@@ -99,7 +238,7 @@ export async function toggleMuted(store: SettingsStore, now: () => number = Date
   if (!stored || !base) return null;
   const muted = !base.muted;
   const next = stampSettings({ ...base, updatedAt: updatedAtOf(base) }, { muted }, now());
-  const saved = await store.write(stored.revision, next).catch(() => false);
+  const saved = await writeCompatible(store, stored, next);
   return saved ? muted : null;
 }
 
@@ -107,13 +246,18 @@ export async function toggleMuted(store: SettingsStore, now: () => number = Date
 export async function reconcileSettings(stores: readonly SettingsStore[]): Promise<boolean> {
   const entries = (await Promise.all(stores.map(async (store) => ({ store, stored: await readSafely(store) }))))
     .filter((entry): entry is { store: SettingsStore; stored: StoredSettings } => entry.stored !== null);
-  const authoritative = pickAuthoritative(entries.map((entry) => entry.stored));
+  const authoritative = pickAuthoritativeEntry(entries.map((entry) => entry.stored));
   if (!authoritative) return false;
-  const sourceKey = JSON.stringify(canonical(authoritative));
+  const sourceKey = JSON.stringify(canonical(authoritative.values));
   const writes = entries
-    .filter((entry) => needsSync(entry.store, authoritative, entry.stored, sourceKey))
+    .filter((entry) => needsSync(entry.store, authoritative.values, entry.stored, sourceKey))
     .map(async (entry) => {
-      const saved = await entry.store.write(entry.stored.revision, authoritative).catch(() => false);
+      let next = authoritative.values;
+      if (authoritative.legacy && isPersisted(entry.stored) && !isLegacySnapshot(entry.stored)) {
+        const current = normalizeSnapshotValues(entry.stored);
+        if (current) next = mergeLegacySettings(current, authoritative.raw) ?? next;
+      }
+      const saved = await writeCompatible(entry.store, entry.stored, next);
       if (saved) triedSyncState.set(entry.store, { revision: entry.stored.revision, sourceKey });
       return saved;
     });

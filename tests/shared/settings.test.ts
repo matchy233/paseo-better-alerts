@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  ALERT_KINDS, AlertSettingsSchema, isLegacySettings, resolveCorner, stampSettings, toWireSettings,
+  ALERT_KINDS, AlertSettingsSchema, isLegacySettings, mergeLegacySettings, resolveCorner, stampSettings,
+  toLegacyWireSettings, toWireSettings,
 } from "../../shared/settings";
 
 describe("alert settings", () => {
@@ -75,13 +76,61 @@ describe("alert settings", () => {
     expect(resolveCorner("bottom-right", "darwin")).toBe("bottom-right");
   });
 
-  it("detects legacy stored shapes and serializes compatible floatingEnabled on wire", () => {
-    const full = AlertSettingsSchema.parse({ backgroundSurface: "in-app" });
+  it("detects legacy stored shapes and serializes compatible current and legacy wire payloads", () => {
+    const full = AlertSettingsSchema.parse({
+      backgroundSurface: "system",
+      floatingCorner: "system",
+      idleTimeoutMinutes: 5,
+      providerRules: {
+        claude: { name: "Claude", mode: "custom", soundPaths: { needsInput: "n.wav", question: "q.wav", planReady: "p.wav" } },
+      },
+      events: {
+        ...AlertSettingsSchema.parse({}).events,
+        question: { enabled: false, soundPath: "q.wav" },
+        planReady: { enabled: true, soundPath: "p.wav" },
+      },
+    });
     expect(isLegacySettings(full)).toBe(false);
     expect(isLegacySettings({ floatingEnabled: false, events: { needsInput: { enabled: true, soundPath: "" } } })).toBe(true);
     expect(toWireSettings(full).floatingEnabled).toBe(false);
-    expect(toWireSettings(AlertSettingsSchema.parse({ backgroundSurface: "system" })).floatingEnabled).toBe(false);
     expect(toWireSettings(AlertSettingsSchema.parse({ backgroundSurface: "floating" })).floatingEnabled).toBe(true);
+
+    const legacyWire = toLegacyWireSettings(full, "top-right");
+    expect(legacyWire.floatingEnabled).toBe(false);
+    expect(legacyWire.floatingCorner).toBe("top-right");
+    expect(legacyWire.providerRules.claude.soundPaths).toEqual({ needsInput: "n.wav" });
+
+    const merged = mergeLegacySettings(full, {
+      mode: "sound",
+      muted: true,
+      floatingEnabled: false,
+      floatingCorner: "bottom-right",
+      updatedAt: 2000,
+      providerRules: { claude: { name: "Claude", mode: "custom", soundPaths: { needsInput: "n2.wav" } } },
+      events: {
+        needsInput: { enabled: true, soundPath: "" },
+        error: { enabled: true, soundPath: "" },
+        completion: { enabled: false, soundPath: "" },
+        terminalNeedsInput: { enabled: true, soundPath: "" },
+        terminalFinished: { enabled: false, soundPath: "" },
+      },
+    });
+    expect(merged).toMatchObject({
+      mode: "sound",
+      muted: true,
+      backgroundSurface: "system",
+      idleTimeoutMinutes: 5,
+      updatedAt: 2000,
+      events: expect.objectContaining({
+        question: { enabled: false, soundPath: "q.wav" },
+        planReady: { enabled: true, soundPath: "p.wav" },
+      }),
+    });
+    expect(merged?.providerRules.claude.soundPaths).toEqual({
+      needsInput: "n2.wav",
+      question: "q.wav",
+      planReady: "p.wav",
+    });
   });
 
   it("rejects invalid settings values", () => {
