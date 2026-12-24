@@ -131,6 +131,34 @@ describe("alert settings", () => {
       question: "q.wav",
       planReady: "p.wav",
     });
+
+    // Partial legacy snapshot with explicit question and only planReady missing marks only planReady as migrated.
+    const partial = AlertSettingsSchema.parse({
+      backgroundSurface: "system",
+      floatingCorner: "top-right",
+      idleTimeoutMinutes: 10,
+      updatedAt: 2500,
+      events: {
+        needsInput: { enabled: true, soundPath: "" },
+        question: { enabled: true, soundPath: "new-q.wav" },
+        error: { enabled: true, soundPath: "" },
+        completion: { enabled: false, soundPath: "" },
+        terminalNeedsInput: { enabled: true, soundPath: "" },
+        terminalFinished: { enabled: false, soundPath: "" },
+      },
+    });
+    expect(partial.legacyFields).toEqual(["planReady", "rulePlanReady"]);
+    const mergedPartial = mergeLegacySettings(full, partial);
+    expect(mergedPartial).toMatchObject({
+      backgroundSurface: "system",
+      floatingCorner: "top-right",
+      idleTimeoutMinutes: 10,
+      events: expect.objectContaining({
+        question: { enabled: true, soundPath: "new-q.wav" },
+        planReady: { enabled: true, soundPath: "p.wav" },
+      }),
+    });
+    expect(mergedPartial?.legacyFields).toBeUndefined();
   });
 
   it("rejects invalid settings values", () => {

@@ -84,6 +84,30 @@ export function isLegacySettings(raw: unknown): boolean {
   return isWireLegacySettings(raw);
 }
 
+function inferMigratedFields(input: Record<string, unknown>): MigratedField[] {
+  const fields: MigratedField[] = [];
+  if (input.backgroundSurface === undefined && typeof input.floatingEnabled === "boolean") {
+    fields.push("surface");
+  }
+  if (
+    input.floatingCorner !== "system" &&
+    (input.backgroundSurface === undefined || input.idleTimeoutMinutes === undefined)
+  ) {
+    fields.push("corner");
+  }
+  if (input.idleTimeoutMinutes === undefined) {
+    fields.push("idle");
+  }
+  const events = isRecord(input.events) ? input.events : undefined;
+  const missingQuestion = !events || events.question === undefined;
+  const missingPlanReady = !events || events.planReady === undefined;
+  if (missingQuestion) fields.push("question");
+  if (missingPlanReady) fields.push("planReady");
+  if (missingQuestion) fields.push("ruleQuestion");
+  if (missingPlanReady) fields.push("rulePlanReady");
+  return fields;
+}
+
 function migrateLegacySettings(input: unknown): unknown {
   if (!isRecord(input)) return input;
   let next: Record<string, unknown> = input;
@@ -107,7 +131,8 @@ function migrateLegacySettings(input: unknown): unknown {
     };
   }
   if ((migratedFloating || migratedEvents) && next.legacyFields === undefined) {
-    next = { ...next, legacyFields: [...MIGRATED_FIELDS] };
+    const inferred = inferMigratedFields(input);
+    if (inferred.length > 0) next = { ...next, legacyFields: inferred };
   }
   return next;
 }
@@ -263,7 +288,7 @@ function stripLegacyRules(rules: Record<string, AlertRule>): Record<string, Aler
 
 function legacyFieldSet(values: AlertSettings, raw?: unknown): Set<MigratedField> {
   if (values.legacyFields !== undefined) return new Set(values.legacyFields);
-  if (raw !== undefined && isWireLegacySettings(raw)) return new Set(MIGRATED_FIELDS);
+  if (raw !== undefined && isRecord(raw) && isWireLegacySettings(raw)) return new Set(inferMigratedFields(raw));
   return new Set();
 }
 
