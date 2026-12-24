@@ -1,7 +1,7 @@
 import {
   AlertSettingsSchema, isLegacySettings, isMissingSoundSourceWire, isWireLegacySettings, mergeLegacySettings,
-  MIGRATED_FIELDS, stampSettings, toLegacySnapshotValues, toLegacyWireSettings, toWireSettings,
-  type AlertSettings, type ResolvedCorner,
+  MIGRATED_FIELDS, stampSettings, toLegacySnapshotValues, toLegacyWireSettings, toPre040SnapshotValues,
+  toWireSettings, type AlertSettings, type ResolvedCorner,
 } from "../../shared/settings";
 
 // Paseo's PluginSettingsStore returns revision "missing" when alerts.json does not exist on disk.
@@ -15,6 +15,8 @@ export interface StoredSettings {
   legacy?: boolean;
   /** True when the peer daemon itself speaks only the 0.3.2 schema (rejects "system" corner / 7-key rules). */
   wireLegacy?: boolean;
+  /** True when the peer daemon speaks the pre-0.4.0 schema (7-key events/rules without soundSource). */
+  wirePre040?: boolean;
 }
 
 export interface SettingsStore {
@@ -28,6 +30,7 @@ export interface PersistedSettings {
   values: AlertSettings;
   legacy?: boolean;
   wireLegacy?: boolean;
+  wirePre040?: boolean;
 }
 
 // Tracks revisions where a write did not converge stored content (older daemons strip updatedAt or new fields).
@@ -50,6 +53,11 @@ export function isLegacySnapshot(stored: StoredSettings): boolean {
 
 function isWireLegacySnapshot(stored: StoredSettings): boolean {
   return Boolean(stored.wireLegacy) || (stored.values !== null && isWireLegacySettings(stored.values));
+}
+
+function isPre040WireSnapshot(stored: StoredSettings): boolean {
+  return Boolean(stored.wirePre040) ||
+    (stored.values !== null && !isWireLegacySettings(stored.values) && isMissingSoundSourceWire(stored.values));
 }
 
 function normalizeSnapshotValues(stored: StoredSettings): AlertSettings | null {
@@ -94,6 +102,15 @@ function sameLegacyPreferences(
     JSON.stringify(legacyProjection(target, fallbackCorner));
 }
 
+function pre040Projection(settings: AlertSettings): unknown {
+  const { updatedAt: _updatedAt, ...prefs } = toPre040SnapshotValues(settings);
+  return canonical(prefs);
+}
+
+function samePre040Preferences(authoritative: AlertSettings, target: AlertSettings): boolean {
+  return JSON.stringify(pre040Projection(authoritative)) === JSON.stringify(pre040Projection(target));
+}
+
 interface RankedSnapshot {
   stored: StoredSettings;
   raw: unknown;
@@ -103,8 +120,9 @@ interface RankedSnapshot {
 }
 
 function legacyWeight(stored: StoredSettings, values: AlertSettings): number {
-  if (isWireLegacySnapshot(stored)) return MIGRATED_FIELDS.length + 1;
-  return values.legacyFields?.length ?? 0;
+  if (isWireLegacySnapshot(stored)) return MIGRATED_FIELDS.length + 3;
+  const count = (values.legacyFields?.length ?? 0) + (values.legacySoundSource ? 1 : 0);
+  return isPre040WireSnapshot(stored) ? count + 0.5 : count;
 }
 
 function outranksSnapshot(candidate: RankedSnapshot, best: RankedSnapshot): boolean {
@@ -194,6 +212,13 @@ function needsSync(
     ) {
       return false;
     }
+  } else if (isPre040WireSnapshot(target)) {
+    if (
+      samePre040Preferences(authoritative, targetValues) &&
+      updatedAtOf(targetValues) === updatedAtOf(authoritative)
+    ) {
+      return false;
+    }
   } else if (
     samePreferences(authoritative, targetValues) &&
     updatedAtOf(targetValues) === updatedAtOf(authoritative)
@@ -226,12 +251,19 @@ export function parseStoredSettings(result: { status: string; revision: string; 
   const parsed = AlertSettingsSchema.safeParse(raw);
   if (!parsed.success) return { revision: result.revision, values: null };
   const wireLegacy = isWireLegacySettings(raw);
-  const legacy = wireLegacy || isLegacySettings(raw) || Boolean(parsed.data.legacyFields?.length);
+  const wirePre040 = !wireLegacy && isMissingSoundSourceWire(raw);
+  const legacy =
+    wireLegacy ||
+    wirePre040 ||
+    isLegacySettings(raw) ||
+    Boolean(parsed.data.legacyFields?.length) ||
+    Boolean(parsed.data.legacySoundSource);
   return {
     revision: result.revision,
     values: parsed.data,
     ...(legacy ? { legacy: true } : {}),
     ...(wireLegacy ? { wireLegacy: true } : {}),
+    ...(wirePre040 ? { wirePre040: true } : {}),
   };
 }
 
@@ -292,6 +324,23 @@ export function createRpcSettingsStore(
         return false;
       }
     },
+  };
+}
+
+/** Exposes a pre-0.4.0-schema-compatible read view so older peers on WINDOW_KEY v3 converge cleanly. */
+export function createPre040CompatStore(store: SettingsStore): SettingsStore {
+  return {
+    async read() {
+      const stored = await store.read();
+      if (!stored || stored.values === null) return stored;
+      const values = normalizeSnapshotValues(stored);
+      if (!values) return { revision: stored.revision, values: null };
+      return {
+        revision: stored.revision,
+        values: toPre040SnapshotValues(values) as unknown as AlertSettings,
+      };
+    },
+    write: (revision, values) => store.write(revision, values),
   };
 }
 

@@ -15,13 +15,15 @@ export interface WindowPeer extends Peer, FloatingSurface {
   setHosts(hosts: readonly HostSummary[]): void;
   composers(selector: PluginComposerSelector): readonly PluginComposer[];
   settings: SettingsStore;
-  /** Full current-schema store; omitted on 0.3.2 peers, while `settings` stays 0.3.2-schema-compatible. */
+  /** Pre-0.4.0-schema-compatible store (7-key events/rules without soundSource); omitted on 0.3.2 peers. */
   currentSettings?: SettingsStore;
+  /** Full 0.4.0-schema store (includes soundSource); omitted on pre-0.4.0 peers. */
+  v4Settings?: SettingsStore;
   openSettings(): void;
 }
 
 export function peerSettings(peer: WindowPeer): SettingsStore {
-  return peer.currentSettings ?? peer.settings;
+  return peer.v4Settings ?? peer.currentSettings ?? peer.settings;
 }
 
 export async function peerSettingSnapshots(shared: AlertsWindow): Promise<StoredSettings[]> {
@@ -188,8 +190,8 @@ export async function syncWindowSettings(shared: AlertsWindow, self: WindowPeer)
     ? await rescueFromUnranked(shared, self, peers.filter((peer) => !ranked.includes(peer)))
     : false;
   if (ranked.length < 2) return rescued;
-  // When a 0.3.2 peer leads, reconcile all ranked peers so upgraded followers merge against the newest upgraded copy.
-  const targets = leader === self || !leader.currentSettings ? ranked : [leader, self];
+  // When an older peer leads, reconcile all ranked peers so upgraded followers merge against the newest upgraded copy.
+  const targets = leader === self || !leader.v4Settings ? ranked : [leader, self];
   return (
     (await reconcileSettings(targets.map(peerSettings), { resolvePeerSnapshots: () => peerSettingSnapshots(shared) })) ||
     rescued

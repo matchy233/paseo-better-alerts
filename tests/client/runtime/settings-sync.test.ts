@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AlertSettingsSchema, stampSettings, type AlertSettings } from "../../../shared/settings";
 import {
-  createLegacyCompatStore, createRpcSettingsStore, effectiveSettings, MISSING_REVISION, parseStoredSettings,
-  reconcileSettings, toggleMuted, type SettingsStore, type StoredSettings,
+  createLegacyCompatStore, createPre040CompatStore, createRpcSettingsStore, effectiveSettings, MISSING_REVISION,
+  parseStoredSettings, reconcileSettings, toggleMuted, type SettingsStore, type StoredSettings,
 } from "../../../client/runtime/settings-sync";
 
 interface MemoryStoreOptions {
@@ -476,12 +476,14 @@ describe("reconcileSettings", () => {
     // explicitly changing corner clears only "corner" so the chosen corner wins while other fields still merge.
     const fromGeneralMute = stampSettings(AlertSettingsSchema.parse(onDiskLegacyFile), { muted: false }, 2200);
     expect(fromGeneralMute.legacyFields).toEqual([
-      "surface", "corner", "idle", "soundSource", "question", "planReady", "ruleQuestion", "rulePlanReady",
+      "surface", "corner", "idle", "question", "planReady", "ruleQuestion", "rulePlanReady",
     ]);
+    expect(fromGeneralMute.legacySoundSource).toBe(true);
     const withExplicitCorner = stampSettings(fromGeneralMute, { floatingCorner: "top-right" }, 2300);
     expect(withExplicitCorner.legacyFields).toEqual([
-      "surface", "idle", "soundSource", "question", "planReady", "ruleQuestion", "rulePlanReady",
+      "surface", "idle", "question", "planReady", "ruleQuestion", "rulePlanReady",
     ]);
+    expect(withExplicitCorner.legacySoundSource).toBe(true);
     expect(await toggleMuted(inPlaceUpgraded, () => 2500)).toBe(false);
     expect((await inPlaceUpgraded.read())?.legacy).toBe(true);
     // Explicitly save top-right on the in-place upgraded host while offline.
@@ -586,8 +588,9 @@ describe("reconcileSettings", () => {
       expect(values.idleTimeoutMinutes).toBe(10);
       expect(values.updatedAt).toBe(2000);
       expect(values.legacyFields).toEqual([
-        "surface", "corner", "soundSource", "question", "planReady", "ruleQuestion", "rulePlanReady",
+        "surface", "corner", "question", "planReady", "ruleQuestion", "rulePlanReady",
       ]);
+      expect(values.legacySoundSource).toBe(true);
     }
     expect(await reconcileSettings([hostA.store, hostB.store])).toBe(false);
 
@@ -717,7 +720,8 @@ describe("reconcileSettings", () => {
         floatingCorner: "top-right",
         updatedAt: 2000,
       });
-      expect(values.legacyFields).toEqual(["idle", "soundSource", "question", "planReady", "ruleQuestion", "rulePlanReady"]);
+      expect(values.legacyFields).toEqual(["idle", "question", "planReady", "ruleQuestion", "rulePlanReady"]);
+      expect(values.legacySoundSource).toBe(true);
     }
 
     // Both partially migrated hosts synchronize a codex question sound override, then host A clears it back to event sound.
@@ -825,7 +829,8 @@ describe("reconcileSettings", () => {
       events: pre040Events,
     });
     expect(await toggleMuted(fullPre040.store, () => 2000)).toBe(true);
-    expect(fullPre040.current().legacyFields).toEqual(["soundSource"]);
+    expect(fullPre040.current().legacyFields).toBeUndefined();
+    expect(fullPre040.current().legacySoundSource).toBe(true);
 
     const peer040 = memoryStore({
       revision: "r-040",
@@ -850,6 +855,7 @@ describe("reconcileSettings", () => {
         updatedAt: 2000,
       });
       expect(values?.legacyFields).toBeUndefined();
+      expect(values?.legacySoundSource).toBeUndefined();
     }
     expect(await reconcileSettings([fullPre040.store, peer040.store])).toBe(false);
 
@@ -865,7 +871,8 @@ describe("reconcileSettings", () => {
       events: pre040Events,
     });
     expect(await toggleMuted(partialPre040.store, () => 2500)).toBe(false);
-    expect(partialPre040.current().legacyFields).toEqual(["idle", "soundSource", "question", "planReady"]);
+    expect(partialPre040.current().legacyFields).toEqual(["idle", "question", "planReady"]);
+    expect(partialPre040.current().legacySoundSource).toBe(true);
 
     expect(await reconcileSettings([partialPre040.store, peer040.store])).toBe(true);
     for (const values of [partialPre040.current(), peer040.snapshot().values]) {
@@ -876,9 +883,92 @@ describe("reconcileSettings", () => {
         updatedAt: 2500,
       });
       expect(values?.legacyFields).toBeUndefined();
+      expect(values?.legacySoundSource).toBeUndefined();
     }
 
-    // Case 3: an unmodified pre-0.4.0 peer bundle calling write() directly on a 0.4.0 store cannot erase soundSource.
+    // Case 3: a persisted pre-0.4.0 (c8af247) daemon with strict 7-value MigratedFieldSchema accepts writes from an upgraded host
+    // that still carries legacySoundSource (and optional 7-value legacyFields), propagates mute for failover, and converges cleanly.
+    const Pre040EventSchema = z.object({ enabled: z.boolean(), soundPath: z.string() });
+    const Pre040Schema = z.object({
+      mode: z.enum(["off", "sound", "visual", "visual-and-sound"]).default("visual-and-sound"),
+      muted: z.boolean().default(false),
+      backgroundSurface: z.enum(["floating", "system", "in-app"]).default("floating"),
+      floatingCorner: z.enum(["system", "bottom-right", "top-right"]).default("system"),
+      fontFamily: z.string().default(""),
+      autoDismissSeconds: z.literal([3, 4, 6, 8, 10, 15, 30]).default(6),
+      maxStackedCards: z.literal([1, 2, 3, 4, 5, 6]).default(4),
+      suppressWhenAgentFocused: z.boolean().default(true),
+      includeSubagents: z.boolean().default(true),
+      idleTimeoutMinutes: z.literal([0, 3, 5, 10, 15, 30]).default(0),
+      providerRules: z.record(z.string(), z.any()).default({}),
+      projectRules: z.record(z.string(), z.any()).default({}),
+      updatedAt: z.number().int().nonnegative().default(0),
+      legacyFields: z
+        .array(z.enum(["surface", "corner", "idle", "question", "planReady", "ruleQuestion", "rulePlanReady"]))
+        .optional(),
+      legacyEditedRuleSounds: z.array(z.string()).optional(),
+      events: z.object({
+        needsInput: Pre040EventSchema,
+        question: Pre040EventSchema,
+        planReady: Pre040EventSchema,
+        error: Pre040EventSchema,
+        completion: Pre040EventSchema,
+        terminalNeedsInput: Pre040EventSchema,
+        terminalFinished: Pre040EventSchema,
+      }),
+    });
+    let pre040DaemonRaw = Pre040Schema.parse({ muted: false, updatedAt: 500, events: pre040Events });
+    let pre040DaemonRev = `rev:${JSON.stringify(pre040DaemonRaw)}`;
+    let pre040WriteCalls = 0;
+    const pre040DaemonStore = createRpcSettingsStore({
+      async read() {
+        return { status: "ready", revision: pre040DaemonRev, values: structuredClone(pre040DaemonRaw) };
+      },
+      async write(input) {
+        pre040WriteCalls += 1;
+        if (input.revision !== pre040DaemonRev) return { status: "conflict" };
+        const parsed = Pre040Schema.safeParse(input.values);
+        if (!parsed.success) return { status: "invalid" };
+        pre040DaemonRaw = parsed.data;
+        pre040DaemonRev = `rev:${JSON.stringify(pre040DaemonRaw)}`;
+        return { status: "saved" };
+      },
+    });
+    const upgradedMutedHost = makeInPlaceStore({
+      mode: "visual-and-sound",
+      muted: false,
+      backgroundSurface: "floating",
+      floatingCorner: "system",
+      idleTimeoutMinutes: 0,
+      updatedAt: 500,
+      events: pre040Events,
+    });
+    expect(await toggleMuted(upgradedMutedHost.store, () => 2600)).toBe(true);
+    expect(upgradedMutedHost.current().legacySoundSource).toBe(true);
+
+    // Reconciliation writes muted: true to the persisted pre-0.4.0 daemon without schema rejection and converges with zero extra writes.
+    expect(await reconcileSettings([upgradedMutedHost.store, pre040DaemonStore])).toBe(true);
+    expect(pre040DaemonRaw.muted).toBe(true);
+    expect(pre040DaemonRaw.updatedAt).toBe(2600);
+    expect(pre040WriteCalls).toBe(1);
+    expect(await reconcileSettings([upgradedMutedHost.store, pre040DaemonStore])).toBe(false);
+    expect(pre040WriteCalls).toBe(1);
+
+    // Explicit soundSource on an upgraded host also converges cleanly against a pre-0.4.0 daemon and compat view.
+    const peer040Read = await peer040.store.read();
+    await peer040.store.write(
+      peer040Read!.revision,
+      stampSettings(peer040Read!.values!, { muted: false, soundSource: "notification-sounds" }, 2800),
+    );
+    expect(await reconcileSettings([peer040.store, pre040DaemonStore])).toBe(true);
+    expect(pre040DaemonRaw.muted).toBe(false);
+    expect(pre040DaemonRaw.updatedAt).toBe(2800);
+    expect(await reconcileSettings([peer040.store, pre040DaemonStore])).toBe(false);
+    const pre040View = await createPre040CompatStore(peer040.store).read();
+    expect(Pre040Schema.safeParse(pre040View?.values).success).toBe(true);
+    expect((pre040View?.values as Record<string, unknown>)?.soundSource).toBeUndefined();
+
+    // Case 4: an unmodified pre-0.4.0 peer bundle calling write() directly on a 0.4.0 store cannot erase soundSource.
     let raw040 = settingsWith({ muted: false, soundSource: "notification-sounds", updatedAt: 3000 });
     let rev040 = `rev:${JSON.stringify(raw040)}`;
     const rpc040 = createRpcSettingsStore({

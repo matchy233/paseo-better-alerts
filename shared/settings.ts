@@ -61,7 +61,6 @@ export const MIGRATED_FIELDS = [
   "surface",
   "corner",
   "idle",
-  "soundSource",
   "question",
   "planReady",
   "ruleQuestion",
@@ -69,6 +68,7 @@ export const MIGRATED_FIELDS = [
 ] as const;
 export type MigratedField = (typeof MIGRATED_FIELDS)[number];
 const MigratedFieldSchema = z.enum(MIGRATED_FIELDS);
+type InheritableField = MigratedField | "soundSource";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -96,6 +96,7 @@ export function isMissingSoundSourceWire(raw: unknown): boolean {
 export function isLegacySettings(raw: unknown): boolean {
   if (!isRecord(raw)) return false;
   if (Array.isArray(raw.legacyFields) && raw.legacyFields.length > 0) return true;
+  if (raw.legacySoundSource === true) return true;
   return isWireLegacySettings(raw) || hasMissingSoundSource(raw);
 }
 
@@ -113,9 +114,6 @@ function inferMigratedFields(input: Record<string, unknown>): MigratedField[] {
   if (input.idleTimeoutMinutes === undefined) {
     fields.push("idle");
   }
-  if (input.soundSource === undefined) {
-    fields.push("soundSource");
-  }
   const events = isRecord(input.events) ? input.events : undefined;
   const missingQuestion = !events || events.question === undefined;
   const missingPlanReady = !events || events.planReady === undefined;
@@ -124,16 +122,6 @@ function inferMigratedFields(input: Record<string, unknown>): MigratedField[] {
   if (missingQuestion) fields.push("ruleQuestion");
   if (missingPlanReady) fields.push("rulePlanReady");
   return fields;
-}
-
-function appendMigratedField(fields: readonly unknown[], field: MigratedField): unknown[] {
-  if (fields.includes(field)) return [...fields];
-  const combined = new Set([...fields, field]);
-  const ordered: unknown[] = MIGRATED_FIELDS.filter((candidate) => combined.has(candidate));
-  for (const item of fields) {
-    if (!ordered.includes(item)) ordered.push(item);
-  }
-  return ordered;
 }
 
 function migrateLegacySettings(input: unknown): unknown {
@@ -159,11 +147,12 @@ function migrateLegacySettings(input: unknown): unknown {
       },
     };
   }
-  if ((migratedFloating || migratedEvents || missingSoundSource) && next.legacyFields === undefined) {
+  if ((migratedFloating || migratedEvents) && next.legacyFields === undefined) {
     const inferred = inferMigratedFields(input);
     if (inferred.length > 0) next = { ...next, legacyFields: inferred };
-  } else if (missingSoundSource && Array.isArray(next.legacyFields) && !next.legacyFields.includes("soundSource")) {
-    next = { ...next, legacyFields: appendMigratedField(next.legacyFields, "soundSource") };
+  }
+  if (missingSoundSource && next.legacySoundSource === undefined) {
+    next = { ...next, legacySoundSource: true };
   }
   return next;
 }
@@ -184,6 +173,7 @@ const RawAlertSettingsSchema = z.object({
   projectRules: z.record(z.string(), AlertRuleSchema).default({}),
   updatedAt: z.number().int().nonnegative().default(0),
   legacyFields: z.array(MigratedFieldSchema).optional(),
+  legacySoundSource: z.boolean().optional(),
   legacyEditedRuleSounds: z.array(z.string()).optional(),
   events: z
     .object({
@@ -200,14 +190,15 @@ const RawAlertSettingsSchema = z.object({
 
 export const AlertSettingsSchema = z.preprocess(migrateLegacySettings, RawAlertSettingsSchema);
 export type AlertSettings = z.infer<typeof AlertSettingsSchema>;
-export type AlertSettingsPatch = Partial<Omit<AlertSettings, "updatedAt" | "legacyFields" | "legacyEditedRuleSounds">>;
+export type AlertSettingsPatch = Partial<
+  Omit<AlertSettings, "updatedAt" | "legacyFields" | "legacySoundSource" | "legacyEditedRuleSounds">
+>;
 
 function editedMigratedFields(base: AlertSettings, patch: AlertSettingsPatch): Set<MigratedField> {
   const edited = new Set<MigratedField>();
   if (patch.backgroundSurface !== undefined) edited.add("surface");
   if (patch.floatingCorner !== undefined) edited.add("corner");
   if (patch.idleTimeoutMinutes !== undefined) edited.add("idle");
-  if (patch.soundSource !== undefined) edited.add("soundSource");
   if (
     patch.events &&
     (patch.events.question.enabled !== base.events.question.enabled ||
@@ -271,9 +262,10 @@ export function stampSettings(
   patch: AlertSettingsPatch,
   now = Date.now(),
 ): AlertSettings {
-  const { legacyFields, legacyEditedRuleSounds, ...rest } = base;
+  const { legacyFields, legacySoundSource, legacyEditedRuleSounds, ...rest } = base;
   const edited = legacyFields?.length ? editedMigratedFields(base, patch) : null;
   const remaining = legacyFields?.filter((field) => !edited?.has(field)) ?? [];
+  const keepLegacySoundSource = legacySoundSource === true && patch.soundSource === undefined;
   const trackedKinds: SplitRuleKind[] = [
     ...(remaining.includes("ruleQuestion") ? (["question"] as const) : []),
     ...(remaining.includes("rulePlanReady") ? (["planReady"] as const) : []),
@@ -291,6 +283,7 @@ export function stampSettings(
   return {
     ...rest,
     ...(remaining.length > 0 ? { legacyFields: remaining } : {}),
+    ...(keepLegacySoundSource ? { legacySoundSource: true } : {}),
     ...(nextEditedRuleSounds.length > 0 ? { legacyEditedRuleSounds: nextEditedRuleSounds } : {}),
     ...patch,
     updatedAt: Math.max(Math.floor(now), base.updatedAt + 1),
@@ -319,12 +312,18 @@ function stripLegacyRules(rules: Record<string, AlertRule>): Record<string, Aler
   );
 }
 
-function legacyFieldSet(values: AlertSettings, raw?: unknown): Set<MigratedField> {
-  if (values.legacyFields !== undefined) return new Set(values.legacyFields);
-  if (raw !== undefined && isRecord(raw) && (isWireLegacySettings(raw) || hasMissingSoundSource(raw))) {
-    return new Set(inferMigratedFields(raw));
+function legacyFieldSet(values: AlertSettings, raw?: unknown): Set<InheritableField> {
+  const fields = new Set<InheritableField>(
+    values.legacyFields !== undefined
+      ? values.legacyFields
+      : raw !== undefined && isRecord(raw) && isWireLegacySettings(raw)
+        ? inferMigratedFields(raw)
+        : [],
+  );
+  if (values.legacySoundSource === true || (raw !== undefined && isRecord(raw) && hasMissingSoundSource(raw))) {
+    fields.add("soundSource");
   }
-  return new Set();
+  return fields;
 }
 
 function mergeLegacyRules(
@@ -371,6 +370,12 @@ export function toWireSettings(values: AlertSettings): AlertSettings & { floatin
   return { ...values, floatingEnabled: values.backgroundSurface === "floating" };
 }
 
+/** Projects current settings to the pre-0.4.0 schema shape (omits soundSource and legacySoundSource). */
+export function toPre040SnapshotValues(values: AlertSettings): Record<string, unknown> {
+  const { soundSource: _soundSource, legacySoundSource: _legacySoundSource, ...rest } = values;
+  return rest;
+}
+
 /** Projects current settings to the exact 0.3.2 schema shape (concrete corner, floatingEnabled, 5-key events & rules). */
 export function toLegacySnapshotValues(
   values: AlertSettings,
@@ -381,6 +386,7 @@ export function toLegacySnapshotValues(
     idleTimeoutMinutes: _idle,
     soundSource: _soundSource,
     legacyFields: _legacy,
+    legacySoundSource: _legacySoundSource,
     legacyEditedRuleSounds: _editedSlots,
     floatingCorner,
     providerRules,
@@ -404,7 +410,12 @@ export function toLegacyWireSettings(
   values: AlertSettings,
   fallbackCorner: ResolvedCorner = "bottom-right",
 ): AlertSettings & { floatingEnabled: boolean } {
-  const { legacyFields: _legacy, legacyEditedRuleSounds: _editedSlots, ...rest } = values;
+  const {
+    legacyFields: _legacy,
+    legacySoundSource: _legacySoundSource,
+    legacyEditedRuleSounds: _editedSlots,
+    ...rest
+  } = values;
   return {
     ...rest,
     floatingEnabled: values.backgroundSurface === "floating",
@@ -426,11 +437,16 @@ export function mergeLegacySettings(
   if (!parsed.success) return null;
   const bases: readonly AlertSettings[] = Array.isArray(current) ? current : [current as AlertSettings];
   const wireLegacy = isWireLegacySettings(incomingLegacy);
-  const { legacyFields: _legacy, legacyEditedRuleSounds: incomingRuleSlots, ...migrated } = parsed.data;
+  const {
+    legacyFields: _legacy,
+    legacySoundSource: _legacySoundSource,
+    legacyEditedRuleSounds: incomingRuleSlots,
+    ...migrated
+  } = parsed.data;
   const inherit = legacyFieldSet(parsed.data, incomingLegacy);
   if (inherit.size === 0) return migrated;
 
-  const findOwner = (field: MigratedField): AlertSettings | undefined =>
+  const findOwner = (field: InheritableField): AlertSettings | undefined =>
     bases.find((base) => !legacyFieldSet(base).has(field));
 
   const remaining: MigratedField[] = [];
@@ -459,7 +475,16 @@ export function mergeLegacySettings(
     return owner.floatingCorner === "system" ? "system" : migrated.floatingCorner;
   });
   const idleTimeoutMinutes = resolveField("idle", migrated.idleTimeoutMinutes, (owner) => owner.idleTimeoutMinutes);
-  const soundSource = resolveField("soundSource", migrated.soundSource, (owner) => owner.soundSource);
+  let soundSource = migrated.soundSource;
+  let keepLegacySoundSource = false;
+  if (inherit.has("soundSource")) {
+    const owner = findOwner("soundSource");
+    if (owner) {
+      soundSource = owner.soundSource;
+    } else {
+      keepLegacySoundSource = true;
+    }
+  }
   const question = resolveField("question", migrated.events.question, (owner) => owner.events.question);
   const planReady = resolveField("planReady", migrated.events.planReady, (owner) => owner.events.planReady);
 
@@ -494,6 +519,7 @@ export function mergeLegacySettings(
   return {
     ...migrated,
     ...(remaining.length > 0 ? { legacyFields: remaining } : {}),
+    ...(keepLegacySoundSource ? { legacySoundSource: true } : {}),
     ...(nextEditedRuleSounds.length > 0 ? { legacyEditedRuleSounds: nextEditedRuleSounds } : {}),
     backgroundSurface,
     floatingCorner,

@@ -11,7 +11,7 @@ import { leads } from "./runtime/peers";
 import type { AlertsRuntimeDeps } from "./runtime/ports";
 import type { AlertsRuntime } from "./runtime/runtime";
 import {
-  createLegacyCompatStore, createRpcSettingsStore, effectiveSettings, type SettingsStore,
+  createLegacyCompatStore, createPre040CompatStore, createRpcSettingsStore, effectiveSettings, type SettingsStore,
 } from "./runtime/settings-sync";
 import { JUMP_SCREEN_ID, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
@@ -54,7 +54,7 @@ export function createSelfPeer(
   current: () => AlertsRuntime | null,
   shared?: AlertsWindow,
 ): WindowPeer {
-  const currentSettings = createSettingsStore(client, shared);
+  const v4Settings = createSettingsStore(client, shared);
   return {
     rank: () => current()?.rank() ?? null,
     syncRole: () => current()?.syncRole(),
@@ -62,8 +62,9 @@ export function createSelfPeer(
     composers: (selector) => client.composers(selector),
     showFloating: async (request) => current()?.showFloatingHere(request) ?? "helper-failed",
     // Platform-independent fallback corner prevents macOS and Windows windows from ping-ponging a 0.3.2 host.
-    settings: createLegacyCompatStore(currentSettings),
-    currentSettings,
+    settings: createLegacyCompatStore(v4Settings),
+    currentSettings: createPre040CompatStore(v4Settings),
+    v4Settings,
     openSettings: () => client.openSettings(SETTINGS_SCREEN_ID),
   };
 }
