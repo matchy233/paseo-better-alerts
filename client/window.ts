@@ -26,13 +26,12 @@ export function peerSettings(peer: WindowPeer): SettingsStore {
 }
 
 export async function bestCurrentSettings(shared: AlertsWindow): Promise<AlertSettings | null> {
-  const stores = shared.registry
-    .peers()
-    .map((peer) => peer.currentSettings)
-    .filter((store): store is SettingsStore => store !== undefined);
-  const snapshots = await Promise.all(stores.map((store) => store.read().catch(() => null)));
+  const peers = shared.registry.peers();
+  const ranked = byRank(peers);
+  const ordered = [...ranked, ...peers.filter((peer) => !ranked.includes(peer))];
+  const snapshots = await Promise.all(ordered.map((peer) => peerSettings(peer).read().catch(() => null)));
   return pickAuthoritative(
-    snapshots.filter((stored): stored is StoredSettings => stored !== null && !isLegacySnapshot(stored)),
+    snapshots.filter((stored): stored is StoredSettings => stored !== null && isPersisted(stored) && !isLegacySnapshot(stored)),
   );
 }
 
@@ -142,11 +141,18 @@ async function restoreMissingFrom(
   return snapshots.every((stored) => stored !== null) ? "all-missing" : "blocked";
 }
 
-async function rescueFromUnranked(self: WindowPeer, unranked: readonly WindowPeer[]): Promise<boolean> {
+async function rescueFromUnranked(
+  shared: AlertsWindow,
+  self: WindowPeer,
+  unranked: readonly WindowPeer[],
+): Promise<boolean> {
   if (unranked.length === 0) return false;
   const own = await peerSettings(self).read().catch(() => null);
   if (!own || isPersisted(own)) return false;
-  return (await restoreMissingFrom(self, own.revision, unranked)) === "restored";
+  const peers = shared.registry.peers().filter((peer) => peer !== self);
+  const ranked = byRank(peers);
+  const orderedOthers = [...ranked, ...peers.filter((peer) => !ranked.includes(peer))];
+  return (await restoreMissingFrom(self, own.revision, orderedOthers)) === "restored";
 }
 
 /**
@@ -168,7 +174,7 @@ export async function bootstrapBeforeAttach(
     const ordered = byRank(
       [...ranked, self].map((peer) => ({ peer, rank: () => (peer === self ? nextKey : peer.rank()) })),
     ).map((entry) => entry.peer);
-    await reconcileSettings(ordered.map(peerSettings));
+    await reconcileSettings(ordered.map(peerSettings), { resolveMergeBase: () => bestCurrentSettings(shared) });
     return true;
   }
   const orderedOthers = [...ranked, ...others.filter((peer) => !ranked.includes(peer))];
@@ -182,12 +188,15 @@ export async function syncWindowSettings(shared: AlertsWindow, self: WindowPeer)
   const leader = ranked[0];
   if (!leader || !ranked.includes(self)) return false;
   const rescued = leader === self
-    ? await rescueFromUnranked(self, peers.filter((peer) => !ranked.includes(peer)))
+    ? await rescueFromUnranked(shared, self, peers.filter((peer) => !ranked.includes(peer)))
     : false;
   if (ranked.length < 2) return rescued;
   // When a 0.3.2 peer leads, reconcile all ranked peers so upgraded followers merge against the newest upgraded copy.
   const targets = leader === self || !leader.currentSettings ? ranked : [leader, self];
-  return (await reconcileSettings(targets.map(peerSettings))) || rescued;
+  return (
+    (await reconcileSettings(targets.map(peerSettings), { resolveMergeBase: () => bestCurrentSettings(shared) })) ||
+    rescued
+  );
 }
 
 export function composerFor(shared: AlertsWindow, agentId: AgentId): PluginComposer | undefined {

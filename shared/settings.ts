@@ -57,21 +57,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** True when a stored settings object omits fields added in the current schema (for example from an older daemon). */
-export function isLegacySettings(raw: unknown): boolean {
+/** True when a raw stored settings object omits fields added in the current schema (0.3.2 daemon/bundle payload). */
+export function isWireLegacySettings(raw: unknown): boolean {
   if (!isRecord(raw)) return false;
   if (!("backgroundSurface" in raw) || !("idleTimeoutMinutes" in raw)) return true;
   if (!isRecord(raw.events)) return true;
   return !("question" in raw.events) || !("planReady" in raw.events);
 }
 
+/** True for both raw 0.3.2 payloads and in-place migrated 0.3.2 files whose new-only fields are still defaults. */
+export function isLegacySettings(raw: unknown): boolean {
+  if (!isRecord(raw)) return false;
+  return raw.legacyMigrated === true || isWireLegacySettings(raw);
+}
+
 function migrateLegacySettings(input: unknown): unknown {
   if (!isRecord(input)) return input;
   let next: Record<string, unknown> = input;
-  if (next.backgroundSurface === undefined && typeof next.floatingEnabled === "boolean") {
+  const migratedFloating = next.backgroundSurface === undefined && typeof next.floatingEnabled === "boolean";
+  const migratedEvents =
+    isRecord(next.events) &&
+    next.events.needsInput !== undefined &&
+    (next.events.question === undefined || next.events.planReady === undefined);
+  if (migratedFloating) {
     next = { ...next, backgroundSurface: next.floatingEnabled ? "floating" : "in-app" };
   }
-  if (isRecord(next.events) && next.events.needsInput !== undefined) {
+  if (migratedEvents && isRecord(next.events)) {
     const { events } = next;
     next = {
       ...next,
@@ -81,6 +92,9 @@ function migrateLegacySettings(input: unknown): unknown {
         planReady: events.planReady ?? events.needsInput,
       },
     };
+  }
+  if (migratedFloating || migratedEvents) {
+    next = { ...next, legacyMigrated: true };
   }
   return next;
 }
@@ -99,6 +113,7 @@ const RawAlertSettingsSchema = z.object({
   providerRules: z.record(z.string(), AlertRuleSchema).default({}),
   projectRules: z.record(z.string(), AlertRuleSchema).default({}),
   updatedAt: z.number().int().nonnegative().default(0),
+  legacyMigrated: z.literal(true).optional(),
   events: z
     .object({
       needsInput: eventSettings(true),
@@ -114,10 +129,21 @@ const RawAlertSettingsSchema = z.object({
 
 export const AlertSettingsSchema = z.preprocess(migrateLegacySettings, RawAlertSettingsSchema);
 export type AlertSettings = z.infer<typeof AlertSettingsSchema>;
-export type AlertSettingsPatch = Partial<Omit<AlertSettings, "updatedAt">>;
+export type AlertSettingsPatch = Partial<Omit<AlertSettings, "updatedAt" | "legacyMigrated">>;
 
-export function stampSettings(base: AlertSettings, patch: AlertSettingsPatch, now = Date.now()): AlertSettings {
-  return { ...base, ...patch, updatedAt: Math.max(Math.floor(now), base.updatedAt + 1) };
+export function stampSettings(
+  base: AlertSettings,
+  patch: AlertSettingsPatch,
+  now = Date.now(),
+  options?: { preserveLegacy?: boolean },
+): AlertSettings {
+  const { legacyMigrated, ...rest } = base;
+  return {
+    ...rest,
+    ...(options?.preserveLegacy && legacyMigrated ? { legacyMigrated } : {}),
+    ...patch,
+    updatedAt: Math.max(Math.floor(now), base.updatedAt + 1),
+  };
 }
 
 const LEGACY_ALERT_KINDS = new Set<string>([
@@ -170,6 +196,7 @@ export function toLegacySnapshotValues(
   const {
     backgroundSurface,
     idleTimeoutMinutes: _idle,
+    legacyMigrated: _legacy,
     floatingCorner,
     providerRules,
     projectRules,
@@ -192,8 +219,9 @@ export function toLegacyWireSettings(
   values: AlertSettings,
   fallbackCorner: ResolvedCorner = "bottom-right",
 ): AlertSettings & { floatingEnabled: boolean } {
+  const { legacyMigrated: _legacy, ...rest } = values;
   return {
-    ...values,
+    ...rest,
     floatingEnabled: values.backgroundSurface === "floating",
     floatingCorner: values.floatingCorner === "system" ? fallbackCorner : values.floatingCorner,
     providerRules: stripLegacyRules(values.providerRules),
@@ -205,7 +233,7 @@ export function toLegacyWireSettings(
 export function mergeLegacySettings(current: AlertSettings, incomingLegacy: unknown): AlertSettings | null {
   const parsed = AlertSettingsSchema.safeParse(incomingLegacy);
   if (!parsed.success) return null;
-  const migrated = parsed.data;
+  const { legacyMigrated: _legacy, ...migrated } = parsed.data;
   const sameFloating = (current.backgroundSurface === "floating") === (migrated.backgroundSurface === "floating");
   return {
     ...migrated,

@@ -479,6 +479,89 @@ describe("window settings reconciliation", () => {
     });
   });
 
+  it("consults unranked upgraded peers as merge base during bootstrap so a stale attaching peer never wipes newer split settings", async () => {
+    const shared = alertsWindow({});
+    const legacyRaw = {
+      mode: "visual-and-sound",
+      muted: true,
+      floatingEnabled: false,
+      floatingCorner: "bottom-right",
+      updatedAt: 2000,
+      events: {
+        needsInput: { enabled: true, soundPath: "" },
+        error: { enabled: true, soundPath: "" },
+        completion: { enabled: false, soundPath: "" },
+        terminalNeedsInput: { enabled: true, soundPath: "" },
+        terminalFinished: { enabled: false, soundPath: "" },
+      },
+    };
+    const rankedLegacy = createPeer({
+      rank: "b002",
+      revision: "r-old",
+      values: legacyRaw as unknown as AlertSettings,
+    });
+    const unrankedNewer = createPeer({
+      rank: null,
+      revision: "r-new",
+      values: AlertSettingsSchema.parse({
+        muted: false,
+        backgroundSurface: "system",
+        floatingCorner: "system",
+        idleTimeoutMinutes: 10,
+        updatedAt: 1000,
+        events: {
+          ...AlertSettingsSchema.parse({}).events,
+          question: { enabled: false, soundPath: "q.wav" },
+          planReady: { enabled: false, soundPath: "p.wav" },
+        },
+      }),
+    });
+    const staleAttaching = createPeer({
+      rank: null,
+      revision: "r-stale",
+      values: AlertSettingsSchema.parse({
+        muted: false,
+        backgroundSurface: "in-app",
+        idleTimeoutMinutes: 0,
+        updatedAt: 500,
+      }),
+    });
+    shared.registry.join(rankedLegacy.peer);
+    shared.registry.join(unrankedNewer.peer);
+    shared.registry.join(staleAttaching.peer);
+
+    // staleAttaching bootstraps while unrankedNewer is still unranked; unrankedNewer must not be written to,
+    // and staleAttaching must merge rankedLegacy's edit onto unrankedNewer rather than its own stale defaults.
+    expect(await bootstrapBeforeAttach(shared, staleAttaching.peer, "a001")).toBe(true);
+    expect(unrankedNewer.snapshot().revision).toBe("r-new");
+    expect(staleAttaching.snapshot().values).toMatchObject({
+      muted: true,
+      updatedAt: 2000,
+      backgroundSurface: "system",
+      floatingCorner: "system",
+      idleTimeoutMinutes: 10,
+      events: expect.objectContaining({
+        question: { enabled: false, soundPath: "q.wav" },
+        planReady: { enabled: false, soundPath: "p.wav" },
+      }),
+    });
+
+    // When unrankedNewer later attaches, it receives the merged mute edit while keeping its split/surface/idle settings.
+    staleAttaching.setRank("a001");
+    expect(await bootstrapBeforeAttach(shared, unrankedNewer.peer, "c003")).toBe(true);
+    expect(unrankedNewer.snapshot().values).toMatchObject({
+      muted: true,
+      updatedAt: 2000,
+      backgroundSurface: "system",
+      floatingCorner: "system",
+      idleTimeoutMinutes: 10,
+      events: expect.objectContaining({
+        question: { enabled: false, soundPath: "q.wav" },
+        planReady: { enabled: false, soundPath: "p.wav" },
+      }),
+    });
+  });
+
   it("does nothing when solo ranked", async () => {
     const shared = alertsWindow({});
     const solo = createPeer({ rank: "a001", revision: "r1", values: AlertSettingsSchema.parse({ updatedAt: 1 }) });

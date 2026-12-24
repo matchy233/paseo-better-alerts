@@ -442,4 +442,74 @@ describe("reconcileSettings", () => {
       events: expect.objectContaining({ question: { enabled: false, soundPath: "q.wav" } }),
     });
   });
+
+  it("preserves legacy identity across in-place 0.3.2 daemon upgrades so offline mute edits merge instead of wiping upgraded hosts", async () => {
+    // Raw 0.3.2 alerts.json on disk, read back through Paseo's AlertSettingsSchema.parseAsync after an in-place upgrade.
+    let onDiskLegacyFile: Record<string, unknown> = {
+      mode: "visual-and-sound",
+      muted: true,
+      floatingEnabled: false,
+      floatingCorner: "bottom-right",
+      updatedAt: 2000,
+      events: {
+        needsInput: { enabled: true, soundPath: "" },
+        error: { enabled: true, soundPath: "" },
+        completion: { enabled: false, soundPath: "" },
+        terminalNeedsInput: { enabled: true, soundPath: "" },
+        terminalFinished: { enabled: false, soundPath: "" },
+      },
+    };
+    let inPlaceRev = `rev:${JSON.stringify(onDiskLegacyFile)}`;
+    const inPlaceUpgraded = createRpcSettingsStore({
+      async read() {
+        return { status: "ready", revision: inPlaceRev, values: AlertSettingsSchema.parse(onDiskLegacyFile) };
+      },
+      async write(input) {
+        if (input.revision !== inPlaceRev) return { status: "conflict" };
+        onDiskLegacyFile = AlertSettingsSchema.parse(input.values);
+        inPlaceRev = `rev:${JSON.stringify(onDiskLegacyFile)}`;
+        return { status: "saved" };
+      },
+    });
+
+    // Offline mute toggle before reconnecting must still preserve legacyMigrated identity.
+    expect(await toggleMuted(inPlaceUpgraded, () => 2500)).toBe(false);
+    expect((await inPlaceUpgraded.read())?.legacy).toBe(true);
+
+    const existingUpgraded = memoryStore({
+      revision: "r-existing",
+      values: settingsWith({
+        muted: true,
+        backgroundSurface: "system",
+        floatingCorner: "system",
+        idleTimeoutMinutes: 10,
+        updatedAt: 1000,
+        events: {
+          ...settingsWith().events,
+          question: { enabled: false, soundPath: "q.wav" },
+          planReady: { enabled: false, soundPath: "p.wav" },
+        },
+      }),
+    });
+
+    // Reconciling merges the in-place upgraded host's newer muted state onto existingUpgraded's split/surface/idle fields.
+    expect(await reconcileSettings([inPlaceUpgraded, existingUpgraded.store])).toBe(true);
+    for (const values of [AlertSettingsSchema.parse(onDiskLegacyFile), existingUpgraded.snapshot().values]) {
+      expect(values).toMatchObject({
+        muted: false,
+        updatedAt: 2500,
+        backgroundSurface: "system",
+        floatingCorner: "system",
+        idleTimeoutMinutes: 10,
+        events: expect.objectContaining({
+          question: { enabled: false, soundPath: "q.wav" },
+          planReady: { enabled: false, soundPath: "p.wav" },
+        }),
+      });
+      expect(values?.legacyMigrated).toBeUndefined();
+    }
+
+    // Converges with zero further writes once legacyMigrated has been cleared.
+    expect(await reconcileSettings([inPlaceUpgraded, existingUpgraded.store])).toBe(false);
+  });
 });

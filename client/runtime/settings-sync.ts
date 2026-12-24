@@ -1,6 +1,6 @@
 import {
-  AlertSettingsSchema, isLegacySettings, mergeLegacySettings, stampSettings, toLegacySnapshotValues,
-  toLegacyWireSettings, toWireSettings, type AlertSettings, type ResolvedCorner,
+  AlertSettingsSchema, isLegacySettings, isWireLegacySettings, mergeLegacySettings, stampSettings,
+  toLegacySnapshotValues, toLegacyWireSettings, toWireSettings, type AlertSettings, type ResolvedCorner,
 } from "../../shared/settings";
 
 // Paseo's PluginSettingsStore returns revision "missing" when alerts.json does not exist on disk.
@@ -10,8 +10,10 @@ export interface StoredSettings {
   revision: string;
   /** Null when the stored values fail the schema. */
   values: AlertSettings | null;
-  /** True when the daemon's stored object lacked current schema fields (older daemon version). */
+  /** True when stored values came from 0.3.2 (either a 0.3.2 daemon or an in-place migrated 0.3.2 file). */
   legacy?: boolean;
+  /** True when the peer daemon itself speaks only the 0.3.2 schema (rejects "system" corner / 7-key rules). */
+  wireLegacy?: boolean;
 }
 
 export interface SettingsStore {
@@ -24,6 +26,7 @@ export interface PersistedSettings {
   revision: string;
   values: AlertSettings;
   legacy?: boolean;
+  wireLegacy?: boolean;
 }
 
 // Tracks revisions where a write did not converge stored content (older daemons strip updatedAt or new fields).
@@ -42,6 +45,10 @@ export function updatedAtOf(settings: unknown): number {
 
 export function isLegacySnapshot(stored: StoredSettings): boolean {
   return Boolean(stored.legacy) || (stored.values !== null && isLegacySettings(stored.values));
+}
+
+function isWireLegacySnapshot(stored: StoredSettings): boolean {
+  return Boolean(stored.wireLegacy) || (stored.values !== null && isWireLegacySettings(stored.values));
 }
 
 function normalizeSnapshotValues(stored: StoredSettings): AlertSettings | null {
@@ -113,19 +120,27 @@ function pickAuthoritativeEntry(snapshots: readonly StoredSettings[]): RankedSna
 function resolveCurrentAuthoritative(
   snapshots: readonly StoredSettings[],
   authoritative: RankedSnapshot,
+  extraBase?: AlertSettings | null,
 ): AlertSettings {
   if (!authoritative.legacy) return authoritative.values;
   const newestCurrent = pickAuthoritativeEntry(
     snapshots.filter((stored) => isPersisted(stored) && !isLegacySnapshot(stored)),
   );
-  return newestCurrent
-    ? (mergeLegacySettings(newestCurrent.values, authoritative.raw) ?? authoritative.values)
+  const mergeBase =
+    extraBase && (!newestCurrent || updatedAtOf(extraBase) > updatedAtOf(newestCurrent.values))
+      ? extraBase
+      : newestCurrent?.values ?? null;
+  return mergeBase
+    ? (mergeLegacySettings(mergeBase, authoritative.raw) ?? authoritative.values)
     : authoritative.values;
 }
 
-export function pickAuthoritative(snapshots: readonly StoredSettings[]): AlertSettings | null {
+export function pickAuthoritative(
+  snapshots: readonly StoredSettings[],
+  extraBase?: AlertSettings | null,
+): AlertSettings | null {
   const authoritative = pickAuthoritativeEntry(snapshots);
-  return authoritative ? resolveCurrentAuthoritative(snapshots, authoritative) : null;
+  return authoritative ? resolveCurrentAuthoritative(snapshots, authoritative, extraBase) : null;
 }
 
 function needsSync(
@@ -137,7 +152,7 @@ function needsSync(
   if (!isPersisted(target)) return true;
   const targetValues = normalizeSnapshotValues(target);
   if (!targetValues) return true;
-  if (isLegacySnapshot(target)) {
+  if (isWireLegacySnapshot(target)) {
     const corner = concreteCornerOf(target.values);
     if (
       sameLegacyPreferences(authoritative, targetValues, corner) &&
@@ -160,7 +175,7 @@ async function writeCompatible(
   target: StoredSettings,
   values: AlertSettings,
 ): Promise<boolean> {
-  if (isLegacySnapshot(target)) {
+  if (isWireLegacySnapshot(target)) {
     return store.write(target.revision, toLegacyWireSettings(values, concreteCornerOf(target.values))).catch(() => false);
   }
   const saved = await store.write(target.revision, values).catch(() => false);
@@ -176,9 +191,14 @@ export function parseStoredSettings(result: { status: string; revision: string; 
   const raw = result.status === "ready" ? result.values : undefined;
   const parsed = AlertSettingsSchema.safeParse(raw);
   if (!parsed.success) return { revision: result.revision, values: null };
-  return isLegacySettings(raw)
-    ? { revision: result.revision, values: parsed.data, legacy: true }
-    : { revision: result.revision, values: parsed.data };
+  const wireLegacy = isWireLegacySettings(raw);
+  const legacy = wireLegacy || isLegacySettings(raw) || Boolean(parsed.data.legacyMigrated);
+  return {
+    revision: result.revision,
+    values: parsed.data,
+    ...(legacy ? { legacy: true } : {}),
+    ...(wireLegacy ? { wireLegacy: true } : {}),
+  };
 }
 
 export interface SettingsRpcClient {
@@ -214,7 +234,7 @@ export function createRpcSettingsStore(
           const hasCurrent = Boolean(current && isPersisted(current) && !current.legacy);
           if (hasCurrent && updatedAtOf(current!.values) >= updatedAtOf(values)) return false;
           const clusterBase = await options?.resolveMergeBase?.().catch(() => null);
-          if (!hasCurrent && clusterBase && updatedAtOf(clusterBase) > updatedAtOf(values)) {
+          if (!hasCurrent && isWireLegacySettings(values) && clusterBase && updatedAtOf(clusterBase) > updatedAtOf(values)) {
             next = clusterBase;
           } else {
             const mergeBase =
@@ -272,23 +292,27 @@ export async function toggleMuted(store: SettingsStore, now: () => number = Date
   const base = effectiveSettings(stored);
   if (!stored || !base) return null;
   const muted = !base.muted;
-  const next = stampSettings({ ...base, updatedAt: updatedAtOf(base) }, { muted }, now());
+  const next = stampSettings({ ...base, updatedAt: updatedAtOf(base) }, { muted }, now(), { preserveLegacy: true });
   const saved = await writeCompatible(store, stored, next);
   return saved ? muted : null;
 }
 
 /** Reconciles ranked stores to the newest persisted copy; returns whether any store was written. */
-export async function reconcileSettings(stores: readonly SettingsStore[]): Promise<boolean> {
+export async function reconcileSettings(
+  stores: readonly SettingsStore[],
+  options?: { resolveMergeBase?: () => Promise<AlertSettings | null> },
+): Promise<boolean> {
   const entries = (await Promise.all(stores.map(async (store) => ({ store, stored: await readSafely(store) }))))
     .filter((entry): entry is { store: SettingsStore; stored: StoredSettings } => entry.stored !== null);
   const snapshots = entries.map((entry) => entry.stored);
   const authoritative = pickAuthoritativeEntry(snapshots);
   if (!authoritative) return false;
-  // When a legacy edit wins, merge onto the single newest non-legacy snapshot so all upgraded hosts converge together.
-  const currentTargetValues = resolveCurrentAuthoritative(snapshots, authoritative);
+  // When a legacy edit wins, merge onto the single newest non-legacy snapshot across all peers so hosts converge together.
+  const extraBase = authoritative.legacy ? await options?.resolveMergeBase?.().catch(() => null) : null;
+  const currentTargetValues = resolveCurrentAuthoritative(snapshots, authoritative, extraBase);
   const writes = entries
     .map((entry) => {
-      const targetValues = isLegacySnapshot(entry.stored) ? authoritative.values : currentTargetValues;
+      const targetValues = isWireLegacySnapshot(entry.stored) ? authoritative.values : currentTargetValues;
       const sourceKey = JSON.stringify(canonical(targetValues));
       return { entry, targetValues, sourceKey };
     })
