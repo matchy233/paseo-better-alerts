@@ -251,10 +251,11 @@ Paseo saves these switches per device. Leave them on in the phone app: Better al
 - The plugin host reads custom sound files and sends their bytes to the window that asked, which can be on another device.
 - The daemon that draws a floating card passes its text and font to a local helper. On Windows it is PowerShell with WPF; it also reads your Windows preferred language list so Chinese, Japanese and Korean text uses your preferred script. On macOS it is a JavaScript for Automation script run by `osascript`, which also checks whether Paseo Desktop is running.
 - On Windows, the window briefly puts a random token in its title so the helper can find it.
+- When **When window is in background** is set to **System notifications**, Better alerts passes the alert title, status, host label, and preview text to your device's OS notification center via the Web Notification API.
 - In Paseo Desktop, Better alerts reads the OS system idle time (seconds since the last keyboard or mouse input) to pick the active window across computers and apply **Pause when idle**.
 - With several copies, each daemon sends the window a short hash of its machine name, platform and home folder, so every window picks the same copy. The copies share settings and card requests inside the window.
 
-Nothing leaves Paseo and its local helper.
+Nothing leaves Paseo, its local floating-card helper, or your device's OS notification center.
 
 </details>
 
