@@ -14,7 +14,7 @@ export function alertCards(page: Page): Locator {
 }
 
 export function alertsSidebarRow(page: Page): Locator {
-  return page.getByText("Alerts", { exact: true }).first();
+  return page.getByRole("button", { name: "Alerts", exact: true }).first();
 }
 
 export async function openApp(page: Page, baseUrl: string): Promise<AppSession> {
@@ -29,8 +29,9 @@ export async function openApp(page: Page, baseUrl: string): Promise<AppSession> 
 
   await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   await dismissOnboardingIfShown(page);
+  await approveQueuedPlugins(page);
   await dismissLeftoverOverlay(page);
-  await expect(alertsSidebarRow(page)).toBeVisible({ timeout: SIDEBAR_TIMEOUT_MS });
+  await waitForAlertsSidebar(page);
   return { pageErrors, consoleErrors };
 }
 
@@ -103,7 +104,62 @@ async function dismissOnboardingIfShown(page: Page): Promise<void> {
   await skip.click();
 }
 
+function approvalAllowButton(page: Page): Locator {
+  return page.getByTestId("plugin-execution-approval-allow");
+}
+
+async function approveQueuedPlugins(page: Page): Promise<boolean> {
+  const allow = approvalAllowButton(page);
+  let approvedAny = false;
+  for (let i = 0; i < 16; i += 1) {
+    if (!(await allow.isVisible().catch(() => false))) break;
+    const before = await page
+      .evaluate(() => ({
+        plugin: document.querySelector('[data-testid="plugin-execution-approval-plugin"]')?.textContent ?? null,
+        progress: document.querySelector('[data-testid="plugin-execution-approval-progress"]')?.textContent ?? null,
+      }))
+      .catch(() => null);
+    await allow.click();
+    approvedAny = true;
+    await page
+      .waitForFunction(
+        (previous) => {
+          const btn = document.querySelector('[data-testid="plugin-execution-approval-allow"]');
+          if (!btn) return true;
+          const plugin = document.querySelector('[data-testid="plugin-execution-approval-plugin"]')?.textContent ?? null;
+          const progress = document.querySelector('[data-testid="plugin-execution-approval-progress"]')?.textContent ?? null;
+          return !previous || plugin !== previous.plugin || progress !== previous.progress;
+        },
+        before,
+        { timeout: 5_000 },
+      )
+      .catch(() => {});
+  }
+  return approvedAny;
+}
+
+async function waitForAlertsSidebar(page: Page): Promise<void> {
+  const alerts = alertsSidebarRow(page);
+  const allow = approvalAllowButton(page);
+  const readyOrApproval = alerts.or(allow).first();
+  const deadline = Date.now() + SIDEBAR_TIMEOUT_MS;
+
+  while (Date.now() < deadline) {
+    if (await approveQueuedPlugins(page)) continue;
+    if (await alerts.isVisible().catch(() => false)) return;
+    const remaining = Math.max(1, deadline - Date.now());
+    const found = await readyOrApproval.waitFor({ state: "visible", timeout: remaining }).then(
+      () => true,
+      () => false,
+    );
+    if (!found) break;
+  }
+
+  await expect(alerts).toBeVisible({ timeout: 1 });
+}
+
 async function dismissLeftoverOverlay(page: Page): Promise<void> {
+  if (await approvalAllowButton(page).isVisible().catch(() => false)) return;
   const dismiss = page.locator('#overlay-root [aria-label="Dismiss"]');
   if ((await dismiss.count()) > 0) {
     await page.keyboard.press("Escape");

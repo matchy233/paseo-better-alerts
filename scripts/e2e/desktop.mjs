@@ -157,8 +157,30 @@ try {
   await page.reload();
   const skip = page.getByText("Skip setup", { exact: true });
   await skip.waitFor({ timeout: 30000 }).then(() => skip.click()).catch(() => {});
-  let row = true;
-  try { await page.getByText("Alerts", { exact: true }).first().waitFor({ timeout: 60000 }); } catch { row = false; }
+  const alertsRow = page.getByText("Alerts", { exact: true }).first();
+  const allowPlugin = page.getByTestId("plugin-execution-approval-allow");
+  const deadline = Date.now() + 60000;
+  let row = false;
+  while (Date.now() < deadline) {
+    if (await allowPlugin.isVisible().catch(() => false)) {
+      const before = await page.evaluate(() => ({
+        plugin: document.querySelector('[data-testid="plugin-execution-approval-plugin"]')?.textContent ?? null,
+        progress: document.querySelector('[data-testid="plugin-execution-approval-progress"]')?.textContent ?? null,
+      })).catch(() => null);
+      await allowPlugin.click();
+      await page.waitForFunction((previous) => {
+        if (!document.querySelector('[data-testid="plugin-execution-approval-allow"]')) return true;
+        const plugin = document.querySelector('[data-testid="plugin-execution-approval-plugin"]')?.textContent ?? null;
+        const progress = document.querySelector('[data-testid="plugin-execution-approval-progress"]')?.textContent ?? null;
+        return !previous || plugin !== previous.plugin || progress !== previous.progress;
+      }, before, { timeout: 5000 }).catch(() => {});
+      continue;
+    }
+    if (await alertsRow.isVisible().catch(() => false)) { row = true; break; }
+    const remaining = Math.max(1, deadline - Date.now());
+    const found = await alertsRow.or(allowPlugin).first().waitFor({ state: "visible", timeout: remaining }).then(() => true, () => false);
+    if (!found) break;
+  }
   await page.screenshot({ path: join(evidence, "01-desktop-loaded.png") });
   record("Alerts row renders in the desktop app", row);
   const platform = await page.evaluate(() => window.paseoDesktop?.platform ?? null);
