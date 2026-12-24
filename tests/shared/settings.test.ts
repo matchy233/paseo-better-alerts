@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ALERT_KINDS, AlertSettingsSchema, resolveCorner, stampSettings } from "../../shared/settings";
+import {
+  ALERT_KINDS, AlertSettingsSchema, isLegacySettings, resolveCorner, stampSettings, toWireSettings,
+} from "../../shared/settings";
 
 describe("alert settings", () => {
   it("fills defaults for empty and legacy stored payloads", () => {
@@ -71,6 +73,15 @@ describe("alert settings", () => {
     expect(resolveCorner("system", null)).toBe("bottom-right");
     expect(resolveCorner("top-right", "win32")).toBe("top-right");
     expect(resolveCorner("bottom-right", "darwin")).toBe("bottom-right");
+  });
+
+  it("detects legacy stored shapes and serializes compatible floatingEnabled on wire", () => {
+    const full = AlertSettingsSchema.parse({ backgroundSurface: "in-app" });
+    expect(isLegacySettings(full)).toBe(false);
+    expect(isLegacySettings({ floatingEnabled: false, events: { needsInput: { enabled: true, soundPath: "" } } })).toBe(true);
+    expect(toWireSettings(full).floatingEnabled).toBe(false);
+    expect(toWireSettings(AlertSettingsSchema.parse({ backgroundSurface: "system" })).floatingEnabled).toBe(false);
+    expect(toWireSettings(AlertSettingsSchema.parse({ backgroundSurface: "floating" })).floatingEnabled).toBe(true);
   });
 
   it("rejects invalid settings values", () => {

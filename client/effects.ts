@@ -10,12 +10,12 @@ import { leads } from "./runtime/peers";
 import type { AlertsRuntimeDeps } from "./runtime/ports";
 import type { AlertsRuntime } from "./runtime/runtime";
 import { effectiveSettings, parseStoredSettings, type SettingsStore } from "./runtime/settings-sync";
-import { AlertSettingsSchema, JUMP_SCREEN_ID, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
+import { JUMP_SCREEN_ID, SETTINGS_ID, SETTINGS_SCREEN_ID, toWireSettings } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
 import type { MountedWindow } from "./mounted-window";
 import {
   desktopDaemonServerId, desktopPlatform, hostFontFamily, isWindowFocused, markWindowTitle, onWindowUse, osPlatform,
-  showSystemNotification, showToastCard, systemIdleMs, systemNotificationsSupported,
+  requestSystemNotificationPermission, showSystemNotification, showToastCard, systemIdleMs, systemNotificationsSupported,
 } from "./web";
 import { composerFor, floatingPeers, isAgentFocused, type AlertsWindow, type WindowPeer } from "./window";
 
@@ -34,7 +34,7 @@ export function createSettingsStore(client: PluginClientContext): SettingsStore 
     },
     async write(revision, values) {
       try {
-        return (await client.rpc(rpc.write, { revision, values })).status === "saved";
+        return (await client.rpc(rpc.write, { revision, values: toWireSettings(values) })).status === "saved";
       } catch {
         return false;
       }
@@ -102,6 +102,7 @@ export function createEffects(
     desktopPlatform,
     osPlatform,
     systemNotificationsSupported,
+    requestSystemNotificationPermission,
     showSystemNotification,
     isWindowFocused,
     isAgentFocused: (target: AgentTarget) => isAgentFocused(shared, target.agentId),

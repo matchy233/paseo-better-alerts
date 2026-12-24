@@ -60,6 +60,15 @@ export function signalWorkspaceId(signal: AlertSignal, agentWorkspaceId: Workspa
   return signal.event.notification?.data.workspaceId ?? agentWorkspaceId;
 }
 
+export function signalEventKey(hostId: HostId, signal: AlertSignal): string {
+  if (signal.source === "terminal") {
+    const { terminalId, reason, title, body } = signal.event;
+    return [hostId, "terminal", terminalId, reason, title, body].join(":");
+  }
+  const { agentId, reason, timestamp } = signal.event;
+  return [hostId, "agent", agentId, reason, timestamp].join(":");
+}
+
 export const KIND_BY_REASON: Record<AttentionEvent["reason"], AlertKind> = {
   finished: "completion",
   permission: "needsInput",

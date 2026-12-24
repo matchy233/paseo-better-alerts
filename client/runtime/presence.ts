@@ -7,7 +7,7 @@ const IDLE_JITTER_MS = 1000;
 
 export interface Presence {
   setOnlineHosts(hostIds: readonly HostId[]): void;
-  isElected(hostId: HostId, idleTimeoutMs?: number): Promise<boolean>;
+  isElected(hostId: HostId, options?: { idleTimeoutMs?: number; eventKey?: string }): Promise<boolean>;
   rank(): string | null;
 }
 
@@ -106,10 +106,11 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
   }
 
   function buildReport(used: boolean): ReportClientInput {
-    const idleMs = used
-      ? 0
-      : lastActivityAt === null
-        ? undefined
+    const idleMs =
+      lastActivityAt === null
+        ? used
+          ? 0
+          : undefined
         : Math.max(0, Math.round(Date.now() - lastActivityAt));
     return idleMs === undefined
       ? { clientId, used, hostIds: onlineIds }
@@ -125,6 +126,16 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
     void reportNow(used);
   }
 
+  function scheduleUseFlush(): void {
+    useTimer = setTimeout(() => {
+      useTimer = null;
+      if (!usedSinceReport || signal.aborted) return;
+      usedSinceReport = false;
+      report(true);
+      scheduleUseFlush();
+    }, USE_REPORT_INTERVAL_MS);
+  }
+
   function onUse(): void {
     if (signal.aborted) return;
     lastActivityAt = Date.now();
@@ -133,12 +144,7 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
       return;
     }
     report(true);
-    useTimer = setTimeout(() => {
-      useTimer = null;
-      if (!usedSinceReport) return;
-      usedSinceReport = false;
-      onUse();
-    }, USE_REPORT_INTERVAL_MS);
+    scheduleUseFlush();
   }
 
   signal.addEventListener("abort", () => {
@@ -162,12 +168,17 @@ export function createPresence(input: { port: PresencePort; clientId: ClientId; 
       report();
     },
 
-    async isElected(hostId: HostId, idleTimeoutMs = 0): Promise<boolean> {
+    async isElected(hostId: HostId, options?: { idleTimeoutMs?: number; eventKey?: string }): Promise<boolean> {
+      const idleTimeoutMs = options?.idleTimeoutMs ?? 0;
+      const eventKey = options?.eventKey;
       try {
         if (await syncSystemIdle()) await reportNow(false);
-        return await port.electAlert(
-          idleTimeoutMs > 0 ? { clientId, hostId, idleTimeoutMs } : { clientId, hostId },
-        );
+        return await port.electAlert({
+          clientId,
+          hostId,
+          ...(eventKey ? { eventKey } : {}),
+          ...(idleTimeoutMs > 0 ? { idleTimeoutMs } : {}),
+        });
       } catch {
         return true;
       }

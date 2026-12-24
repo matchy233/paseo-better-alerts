@@ -110,6 +110,7 @@ export const reportClientRpc = defineRpc({
 export const ElectAlertInputSchema = z.object({
   clientId: ClientIdSchema,
   hostId: HostIdSchema,
+  eventKey: z.string().min(1).optional(),
   idleTimeoutMs: z.number().int().nonnegative().optional(),
 });
 export type ElectAlertInput = z.infer<typeof ElectAlertInputSchema>;

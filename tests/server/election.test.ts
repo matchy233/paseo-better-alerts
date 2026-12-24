@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createElection, createElectionHandlers } from "../../server/election";
+import { createElection, createElectionHandlers, EVENT_CLAIM_TTL_MS } from "../../server/election";
 import { clientId, hostId } from "../ids";
 
 function setup(now: () => number = () => 1_000_000) {
@@ -108,5 +108,40 @@ describe("election", () => {
     expect(election.elect({ clientId: clientId("idleOnly"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(true);
     clock += 180_000;
     expect(election.elect({ clientId: clientId("idleOnly"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(false);
+  });
+
+  it("claims each eventKey for at most one window and preserves in-app use tie-breaking over passive OS polls", () => {
+    let clock = 1_000_000;
+    const { election, attach, report } = setup(() => clock);
+    attach("winA");
+    attach("winB");
+
+    // Both windows on the same machine: winA was used in-app, then passive OS idle reports arrive from both.
+    report("winA", true, ["h"], 0);
+    clock += 2_000;
+    report("winA", false, ["h"], 0);
+    report("winB", false, ["h"], 0);
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h") })).toBe(true);
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h") })).toBe(false);
+
+    // Racing pre-elect OS reports for the same eventKey still elect at most one window.
+    clock += 3_000;
+    report("winA", false, ["h"], 0);
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "evt-1" })).toBe(true);
+    clock += 20;
+    report("winB", false, ["h"], 0);
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "evt-1" })).toBe(false);
+
+    // After the claim TTL expires, a later event with the same key elects normally again.
+    clock += EVENT_CLAIM_TTL_MS;
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "evt-1" })).toBe(true);
+
+    // A trailing use report carrying its original elapsed idleMs does not steal election from a newer window.
+    clock += 1_000;
+    report("winB", true, ["h"], 0);
+    clock += 2_000;
+    report("winA", true, ["h"], 4_900);
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "evt-2" })).toBe(true);
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "evt-2" })).toBe(false);
   });
 });

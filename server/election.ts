@@ -11,6 +11,8 @@ interface Entry {
 }
 
 export const DETACHED_LIMIT = 64;
+export const EVENT_CLAIM_TTL_MS = 5000;
+const EVENT_CLAIM_LIMIT = 256;
 const IDLE_JITTER_MS = 1000;
 
 export interface Election {
@@ -48,9 +50,26 @@ function forgetOldestDetached(clients: Map<ClientId, Entry>): void {
   }
 }
 
+interface EventClaim {
+  clientId: ClientId;
+  expiresAt: number;
+}
+
+function pruneExpiredClaims(claims: Map<string, EventClaim>, currentNow: number): void {
+  for (const [key, claim] of claims) {
+    if (claim.expiresAt <= currentNow) claims.delete(key);
+  }
+  while (claims.size > EVENT_CLAIM_LIMIT) {
+    const oldest = claims.keys().next().value;
+    if (oldest === undefined) break;
+    claims.delete(oldest);
+  }
+}
+
 export function createElection(now: () => number = Date.now): Election {
   // Detached entries stay so a window that reconnects keeps its rank.
   const clients = new Map<ClientId, Entry>();
+  const claimedEvents = new Map<string, EventClaim>();
   let counter = 0;
   return {
     attach(clientId, signal) {
@@ -73,8 +92,11 @@ export function createElection(now: () => number = Date.now): Election {
       entry.hostIds = new Set(hostIds);
       const currentNow = now();
       if (used) {
-        entry.activeAtMs = currentNow - (idleMs ?? 0);
-        entry.usedSeq = ++counter;
+        const nextActiveAt = currentNow - (idleMs ?? 0);
+        if (entry.activeAtMs === null || nextActiveAt >= entry.activeAtMs) {
+          entry.activeAtMs = nextActiveAt;
+          entry.usedSeq = ++counter;
+        }
         return;
       }
       if (idleMs !== undefined) {
@@ -82,19 +104,28 @@ export function createElection(now: () => number = Date.now): Election {
         // Filter <=1s quantization jitter from integer-second OS idle counters.
         if (entry.activeAtMs === null || nextActiveAt > entry.activeAtMs + IDLE_JITTER_MS) {
           entry.activeAtMs = nextActiveAt;
-          entry.usedSeq = ++counter;
         }
       }
     },
-    elect({ clientId, hostId, idleTimeoutMs = 0 }) {
+    elect({ clientId, hostId, eventKey, idleTimeoutMs = 0 }) {
+      const currentNow = now();
+      if (eventKey) {
+        pruneExpiredClaims(claimedEvents, currentNow);
+        const existing = claimedEvents.get(eventKey);
+        if (existing) return existing.clientId === clientId;
+      }
       const winner = pickWinner(clients, hostId);
-      if (!winner) return true;
+      if (!winner) {
+        if (eventKey) claimedEvents.set(eventKey, { clientId, expiresAt: currentNow + EVENT_CLAIM_TTL_MS });
+        return true;
+      }
       const [winnerId, winnerEntry] = winner;
       if (winnerId !== clientId) return false;
       if (idleTimeoutMs > 0) {
         const lastActiveAt = winnerEntry.activeAtMs ?? winnerEntry.attachedAtMs;
-        if (now() - lastActiveAt >= idleTimeoutMs) return false;
+        if (currentNow - lastActiveAt >= idleTimeoutMs) return false;
       }
+      if (eventKey) claimedEvents.set(eventKey, { clientId, expiresAt: currentNow + EVENT_CLAIM_TTL_MS });
       return true;
     },
   };

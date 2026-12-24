@@ -28,6 +28,7 @@ function fixture(agentSnapshot: {
     }),
   };
   const clicks: Parameters<AlertsRuntimeDeps["openClickStream"]>[0][] = [];
+  let onUseListener: (() => void) | undefined;
   const presenceRelease = vi.fn();
   const removeUse = vi.fn();
   const deps = {
@@ -56,7 +57,10 @@ function fixture(agentSnapshot: {
     openPresence: vi.fn<AlertsRuntimeDeps["openPresence"]>(() => ({ ready: Promise.resolve(), release: presenceRelease })),
     reportClient: vi.fn<AlertsRuntimeDeps["reportClient"]>().mockResolvedValue(undefined),
     electAlert: vi.fn<AlertsRuntimeDeps["electAlert"]>().mockResolvedValue(true),
-    onWindowUse: vi.fn<AlertsRuntimeDeps["onWindowUse"]>(() => removeUse),
+    onWindowUse: vi.fn<AlertsRuntimeDeps["onWindowUse"]>((listener) => {
+      onUseListener = listener;
+      return removeUse;
+    }),
     isLeader: vi.fn(() => true),
     rankChanged: vi.fn(),
     floatingPeers: vi.fn<AlertsRuntimeDeps["floatingPeers"]>(() => []),
@@ -79,7 +83,8 @@ function fixture(agentSnapshot: {
     });
     return vi.advanceTimersByTimeAsync(0);
   }
-  return { deps, start, alert, terminalAlert, clicks, presenceRelease, removeUse };
+  const useWindow = () => onUseListener?.();
+  return { deps, start, alert, terminalAlert, useWindow, clicks, presenceRelease, removeUse };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -201,26 +206,48 @@ it("refreshes OS system idle time and passes configured idleTimeoutMs to electio
 
   systemIdleMs.mockResolvedValue(500);
   await alert();
-  expect(withIdle.electAlert).toHaveBeenCalledWith({
+  expect(withIdle.electAlert).toHaveBeenCalledWith(expect.objectContaining({
     clientId: withIdle.clientId,
     hostId: host.hostId,
     idleTimeoutMs: 180_000,
-  });
+    eventKey: expect.stringContaining(":agent:"),
+  }));
 });
 
-it("shows silent system notifications with custom sound, falls back to toast on denial, and resolves system corner per OS", async () => {
+it("reports elapsed idleMs on trailing use flushes instead of fabricating fresh activity", async () => {
+  const { deps, start, useWindow } = fixture();
+  start();
+  deps.reportClient.mockClear();
+
+  useWindow();
+  expect(deps.reportClient).toHaveBeenLastCalledWith(expect.objectContaining({ used: true, idleMs: 0 }));
+
+  await vi.advanceTimersByTimeAsync(100);
+  useWindow();
+  deps.reportClient.mockClear();
+
+  await vi.advanceTimersByTimeAsync(4_900);
+  expect(deps.reportClient).toHaveBeenCalledWith(expect.objectContaining({ used: true, idleMs: 4_900 }));
+});
+
+it("shows silent system notifications with custom sound, falls back to toast on denial or late error, and resolves system corner per OS", async () => {
   const { deps, start, alert } = fixture();
   deps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ backgroundSurface: "system", floatingCorner: "system" }));
   deps.osPlatform.mockReturnValue("darwin");
   const runtime = start();
 
   await alert();
-  expect(deps.showSystemNotification).toHaveBeenCalledOnce();
+  expect(deps.showSystemNotification).toHaveBeenCalledWith(expect.objectContaining({ requestPermission: false }));
   expect(deps.playAudio).toHaveBeenCalledOnce();
   expect(deps.showToast).not.toHaveBeenCalled();
 
   deps.showSystemNotification.mock.calls[0][0].onPress();
   expect(deps.openTarget).toHaveBeenCalledWith(target);
+
+  // Late async OS error triggers the toast fallback.
+  deps.showSystemNotification.mock.calls[0][0].onError?.();
+  expect(deps.showToast).toHaveBeenCalledWith(expect.objectContaining({ corner: "top-right" }));
+  deps.showToast.mockClear();
 
   deps.showSystemNotification.mockResolvedValueOnce("notifications-denied");
   await alert();
@@ -233,6 +260,7 @@ it("shows silent system notifications with custom sound, falls back to toast on 
   expect(deps.showFloating).toHaveBeenCalledWith(expect.objectContaining({ corner: "bottom-right" }));
 
   expect(await runtime.testSystemNotification()).toEqual({ ok: true });
+  expect(deps.showSystemNotification).toHaveBeenLastCalledWith(expect.objectContaining({ requestPermission: true }));
   deps.systemNotificationsSupported.mockReturnValueOnce(false);
   expect(await runtime.testSystemNotification()).toEqual({ ok: false, reason: "notifications-unsupported" });
 });

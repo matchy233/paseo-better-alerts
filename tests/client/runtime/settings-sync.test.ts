@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { AlertSettingsSchema, type AlertSettings } from "../../../shared/settings";
+import { AlertSettingsSchema, toWireSettings, type AlertSettings } from "../../../shared/settings";
 import {
   effectiveSettings, MISSING_REVISION, parseStoredSettings, reconcileSettings, toggleMuted, type SettingsStore,
   type StoredSettings,
@@ -180,5 +180,76 @@ describe("reconcileSettings", () => {
     expect(await reconcileSettings([healthy.store, throwingTarget])).toBe(false);
     expect(await reconcileSettings([unreachable, healthy.store, invalid.store])).toBe(true);
     expect(invalid.snapshot().values).toEqual(saved);
+  });
+
+  it("keeps upgraded settings intact when syncing with an older daemon that strips new fields", async () => {
+    // Simulate an older 0.3.2 daemon that keeps floatingEnabled/updatedAt/5 events and strips new fields.
+    let oldRaw: Record<string, unknown> = {
+      mode: "visual-and-sound",
+      muted: false,
+      floatingEnabled: true,
+      floatingCorner: "bottom-right",
+      updatedAt: 500,
+      events: {
+        needsInput: { enabled: true, soundPath: "" },
+        error: { enabled: true, soundPath: "" },
+        completion: { enabled: false, soundPath: "" },
+        terminalNeedsInput: { enabled: true, soundPath: "" },
+        terminalFinished: { enabled: false, soundPath: "" },
+      },
+    };
+    let oldRevision = `rev:${JSON.stringify(oldRaw)}`;
+    const oldWrites: unknown[] = [];
+    const oldLeader: SettingsStore = {
+      async read() {
+        return parseStoredSettings({ status: "ready", revision: oldRevision, values: structuredClone(oldRaw) });
+      },
+      async write(expectedRevision, next) {
+        if (expectedRevision !== oldRevision) return false;
+        const wire = toWireSettings(next);
+        oldWrites.push(wire);
+        oldRaw = {
+          mode: wire.mode,
+          muted: wire.muted,
+          floatingEnabled: wire.floatingEnabled,
+          floatingCorner: wire.floatingCorner,
+          updatedAt: wire.updatedAt,
+          events: {
+            needsInput: wire.events.needsInput,
+            error: wire.events.error,
+            completion: wire.events.completion,
+            terminalNeedsInput: wire.events.terminalNeedsInput,
+            terminalFinished: wire.events.terminalFinished,
+          },
+        };
+        oldRevision = `rev:${JSON.stringify(oldRaw)}`;
+        return true;
+      },
+    };
+
+    const upgradedValues = settingsWith({
+      backgroundSurface: "in-app",
+      floatingCorner: "bottom-right",
+      idleTimeoutMinutes: 5,
+      updatedAt: 1000,
+      events: {
+        ...settingsWith().events,
+        question: { enabled: false, soundPath: "q.wav" },
+        planReady: { enabled: true, soundPath: "p.wav" },
+      },
+    });
+    const upgradedFollower = memoryStore({ revision: "r-new", values: upgradedValues });
+
+    // Cycle 1: upgraded follower propagates to older leader (preserving floatingEnabled: false on wire).
+    expect(await reconcileSettings([oldLeader, upgradedFollower.store])).toBe(true);
+    expect(oldRaw.floatingEnabled).toBe(false);
+    expect(oldRaw.updatedAt).toBe(1000);
+    expect(upgradedFollower.writes).toHaveLength(0);
+
+    // Cycle 2+: equal-timestamp reconciliation still prefers upgraded non-legacy snapshot and converges without clobbering.
+    await reconcileSettings([oldLeader, upgradedFollower.store]);
+    expect(upgradedFollower.snapshot().values).toEqual(upgradedValues);
+    expect(upgradedFollower.writes).toHaveLength(0);
+    expect(await reconcileSettings([oldLeader, upgradedFollower.store])).toBe(false);
   });
 });

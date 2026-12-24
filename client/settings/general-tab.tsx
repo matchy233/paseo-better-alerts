@@ -106,7 +106,10 @@ export function GeneralTab(props: TabProps) {
             value={values.backgroundSurface}
             options={BACKGROUND_SURFACE_OPTIONS}
             error={errorFor("backgroundSurface")}
-            onValueChange={(backgroundSurface) => update("backgroundSurface", { backgroundSurface })}
+            onValueChange={(backgroundSurface) => {
+              if (backgroundSurface === "system") runtime.prepareSystemNotifications();
+              update("backgroundSurface", { backgroundSurface });
+            }}
           />
           <SettingsSelect
             label="Corner"

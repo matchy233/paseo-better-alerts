@@ -1,6 +1,7 @@
 import { floatingThemeFor, type AlertCard, type AlertThemeColors } from "../../shared/alerts";
 import {
-  attentionTarget, describeAlert, describeTerminalAlert, sampleCard, signalKind, signalWorkspaceId, type AlertSignal,
+  attentionTarget, describeAlert, describeTerminalAlert, sampleCard, signalEventKey, signalKind, signalWorkspaceId,
+  type AlertSignal,
 } from "./attention";
 import { chimeBase64 } from "./chimes";
 import type { FloatingFailure, LoadSoundResult, SoundError, SystemSound } from "../../shared/contracts";
@@ -37,6 +38,7 @@ export interface AlertsRuntime {
   testToast(): Promise<TestOutcome>;
   testFloating(): Promise<TestOutcome>;
   testSystemNotification(): Promise<TestOutcome>;
+  prepareSystemNotifications(): void;
   dispose(): void;
 }
 
@@ -143,11 +145,17 @@ class Runtime {
     }
   }
 
-  private async showSystemNotification(card: AlertCard): Promise<SystemNotificationFailure | null> {
+  private async showSystemNotification(
+    card: AlertCard,
+    options: { requestPermission: boolean; onError?: () => void },
+  ): Promise<SystemNotificationFailure | null> {
     if (this.lifetime.signal.aborted) return "notifications-failed";
     try {
       return await this.deps.showSystemNotification({
         card,
+        requestPermission: options.requestPermission,
+        signal: this.lifetime.signal,
+        onError: options.onError,
         onPress: () => {
           if (!this.lifetime.signal.aborted && card.target) this.deps.openTarget(card.target);
         },
@@ -239,7 +247,10 @@ class Runtime {
       if (!this.leading() || !settings) return;
       const { agent, kind, plan } = await this.plan({ host, signal, settings });
       if (!this.leading() || isSilentPlan(plan)) return;
-      if (!(await this.presence.isElected(host.hostId, settings.idleTimeoutMinutes * 60_000)) || !this.leading()) return;
+      if (!(await this.presence.isElected(host.hostId, {
+        idleTimeoutMs: settings.idleTimeoutMinutes * 60_000,
+        eventKey: signalEventKey(host.hostId, signal),
+      })) || !this.leading()) return;
       if (plan.sound !== null) void this.testSound(kind, plan.sound).catch(() => {});
       await this.deliverCard({ host, signal, agent, kind, settings, surface: plan.visual });
     } catch {}
@@ -249,6 +260,20 @@ class Runtime {
     const { host, signal, agent, kind } = input;
     if (signal.source === "terminal") return describeTerminalAlert({ event: signal.event, host, sequence: ++this.sequence });
     return describeAlert({ event: signal.event, host, agentTitle: agent?.title ?? null, kind, sequence: ++this.sequence });
+  }
+
+  private showToastForCard(card: AlertCard, settings: AlertSettings): boolean {
+    const theme = this.deps.theme();
+    if (!theme) return false;
+    return this.showToast(
+      presentation({
+        card,
+        theme,
+        settings,
+        hostFont: this.deps.hostFontFamily(),
+        platform: this.deps.osPlatform(),
+      }),
+    );
   }
 
   private async deliverCard(input: {
@@ -262,7 +287,17 @@ class Runtime {
     const { host, signal, agent, kind, settings, surface } = input;
     if (surface === "none") return;
     const card = this.describe({ host, signal, agent, kind });
-    if (surface === "system" && await this.showSystemNotification(card) === null) return;
+    if (
+      surface === "system" &&
+      await this.showSystemNotification(card, {
+        requestPermission: false,
+        onError: () => {
+          if (!this.lifetime.signal.aborted) this.showToastForCard(card, settings);
+        },
+      }) === null
+    ) {
+      return;
+    }
     const theme = this.deps.theme();
     if (!theme) return;
     const request = presentation({
@@ -339,8 +374,14 @@ class Runtime {
   async testSystemNotification(): Promise<TestOutcome> {
     if (!this.deps.systemNotificationsSupported()) return { ok: false, reason: "notifications-unsupported" };
     if (this.lifetime.signal.aborted) return { ok: false, reason: "notifications-failed" };
-    const reason = await this.showSystemNotification(sampleCard("completion", ++this.sequence));
+    const reason = await this.showSystemNotification(sampleCard("completion", ++this.sequence), {
+      requestPermission: true,
+    });
     return reason ? { ok: false, reason } : { ok: true };
+  }
+
+  prepareSystemNotifications(): void {
+    if (!this.lifetime.signal.aborted) this.deps.requestSystemNotificationPermission?.();
   }
 
   dispose(): void {
@@ -362,6 +403,7 @@ export function createAlertsRuntime(deps: AlertsRuntimeDeps): AlertsRuntime {
     testToast: runtime.testToast.bind(runtime),
     testFloating: runtime.testFloating.bind(runtime),
     testSystemNotification: runtime.testSystemNotification.bind(runtime),
+    prepareSystemNotifications: runtime.prepareSystemNotifications.bind(runtime),
     dispose: runtime.dispose.bind(runtime),
   };
 }

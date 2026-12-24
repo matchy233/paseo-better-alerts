@@ -57,6 +57,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** True when a stored settings object omits fields added in the current schema (for example from an older daemon). */
+export function isLegacySettings(raw: unknown): boolean {
+  if (!isRecord(raw)) return false;
+  if (!("backgroundSurface" in raw) || !("idleTimeoutMinutes" in raw)) return true;
+  if (!isRecord(raw.events)) return true;
+  return !("question" in raw.events) || !("planReady" in raw.events);
+}
+
 function migrateLegacySettings(input: unknown): unknown {
   if (!isRecord(input)) return input;
   let next: Record<string, unknown> = input;
@@ -110,6 +118,11 @@ export type AlertSettingsPatch = Partial<Omit<AlertSettings, "updatedAt">>;
 
 export function stampSettings(base: AlertSettings, patch: AlertSettingsPatch, now = Date.now()): AlertSettings {
   return { ...base, ...patch, updatedAt: Math.max(Math.floor(now), base.updatedAt + 1) };
+}
+
+/** Includes legacy floatingEnabled alongside backgroundSurface so older daemons do not default it to true. */
+export function toWireSettings(values: AlertSettings): AlertSettings & { floatingEnabled: boolean } {
+  return { ...values, floatingEnabled: values.backgroundSurface === "floating" };
 }
 
 export const SETTINGS_ID = "alerts";

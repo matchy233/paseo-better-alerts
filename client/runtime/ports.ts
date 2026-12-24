@@ -22,6 +22,9 @@ export type SystemNotificationFailure = "notifications-unsupported" | "notificat
 export interface SystemNotificationRequest {
   card: AlertCard;
   onPress(): void;
+  onError?(): void;
+  requestPermission?: boolean;
+  signal?: AbortSignal;
 }
 
 export type FloatingRequest = Omit<ShowFloatingInput, "clientId">;
@@ -62,6 +65,7 @@ export interface SurfacePort {
   hostFontFamily(): string | null;
   showToast(request: ToastCardRequest): boolean;
   systemNotificationsSupported(): boolean;
+  requestSystemNotificationPermission?(): void;
   showSystemNotification(request: SystemNotificationRequest): Promise<SystemNotificationFailure | null>;
   isAgentFocused(target: AgentTarget): boolean;
   desktopPlatform(): string | null;

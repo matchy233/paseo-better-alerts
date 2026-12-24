@@ -50,6 +50,8 @@ declare const document: DomEventTarget & {
 };
 interface DomNotification {
   onclick: (() => void) | null;
+  onshow: (() => void) | null;
+  onerror: (() => void) | null;
   close(): void;
 }
 interface DomNotificationConstructor {
@@ -104,37 +106,91 @@ export function osPlatform(): string | null {
   return null;
 }
 
+export const SYSTEM_NOTIFICATION_SETTLE_MS = 250;
+
 export function systemNotificationsSupported(): boolean {
   return isWeb() && typeof Notification === "function";
+}
+
+export function requestSystemNotificationPermission(): void {
+  if (!systemNotificationsSupported() || typeof Notification !== "function") return;
+  if (Notification.permission !== "default") return;
+  void Notification.requestPermission().catch(() => {});
+}
+
+async function resolveNotificationPermission(
+  ctor: DomNotificationConstructor,
+  requestPermission: boolean,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  if (signal?.aborted) return null;
+  if (ctor.permission !== "default") return ctor.permission;
+  if (!requestPermission) return "default";
+  return await new Promise<string | null>((resolve) => {
+    const onAbort = () => resolve(null);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    ctor.requestPermission().then(
+      (result) => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve(signal?.aborted ? null : result);
+      },
+      () => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve(null);
+      },
+    );
+  });
 }
 
 export async function showSystemNotification(
   request: SystemNotificationRequest,
 ): Promise<SystemNotificationFailure | null> {
   if (!systemNotificationsSupported() || typeof Notification !== "function") return "notifications-unsupported";
-  let permission = Notification.permission;
-  if (permission === "default") {
-    try {
-      permission = await Notification.requestPermission();
-    } catch {
-      return "notifications-failed";
-    }
-  }
+  const { card, onPress, onError, requestPermission = false, signal } = request;
+  const permission = await resolveNotificationPermission(Notification, requestPermission, signal);
+  if (permission === null) return "notifications-failed";
   if (permission !== "granted") return "notifications-denied";
-  const { card, onPress } = request;
+  if (signal?.aborted) return "notifications-failed";
   const subtitle = card.hostLabel ? `${card.badge} · ${card.hostLabel}` : card.badge;
   const body = card.body ? `${subtitle}\n${card.body}` : subtitle;
+  let notification: DomNotification;
   try {
-    const notification = new Notification(card.title, { body, silent: true, tag: card.id });
-    notification.onclick = () => {
-      window.focus?.();
-      notification.close();
-      onPress();
-    };
-    return null;
+    notification = new Notification(card.title, { body, silent: true, tag: card.id });
   } catch {
     return "notifications-failed";
   }
+  notification.onclick = () => {
+    if (signal?.aborted) return;
+    window.focus?.();
+    notification.close();
+    onPress();
+  };
+  return await new Promise<SystemNotificationFailure | null>((resolve) => {
+    let settled = false;
+    const finish = (failure: SystemNotificationFailure | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(failure);
+    };
+    const onAbort = () => {
+      try {
+        notification.close();
+      } catch {}
+      finish("notifications-failed");
+    };
+    const timer = setTimeout(() => finish(null), SYSTEM_NOTIFICATION_SETTLE_MS);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    notification.onshow = () => finish(null);
+    notification.onerror = () => {
+      if (!settled) {
+        finish("notifications-failed");
+        return;
+      }
+      if (!signal?.aborted) onError?.();
+    };
+  });
 }
 
 const DesktopDaemonStatusSchema = z.object({ serverId: DaemonServerIdSchema });
