@@ -9,12 +9,14 @@ import {
   type SettingsInputHandle,
 } from "@getpaseo/plugin/client/ui";
 import { useRef } from "react";
+import type { NotificationSoundsInfo } from "../../shared/contracts";
 import {
   AUTO_DISMISS_SECONDS_OPTIONS, IDLE_TIMEOUT_MINUTES_OPTIONS, MAX_STACKED_CARDS_OPTIONS, type AlertMode,
-  type BackgroundSurface, type FloatingCorner,
+  type BackgroundSurface, type FloatingCorner, type SoundSource,
 } from "../../shared/settings";
 import { TestCard } from "./events-tab";
 import type { TabProps } from "./screen";
+import { useNotificationSoundsInfo } from "./system-sounds";
 
 const MODE_OPTIONS: { label: string; value: AlertMode }[] = [
   { label: "Off", value: "off" },
@@ -22,6 +24,26 @@ const MODE_OPTIONS: { label: string; value: AlertMode }[] = [
   { label: "Visual only", value: "visual" },
   { label: "Visual + sound", value: "visual-and-sound" },
 ];
+const SOUND_SOURCE_OPTIONS: { label: string; value: SoundSource }[] = [
+  { label: "Better alerts", value: "better-alerts" },
+  { label: "Notification sounds plugin", value: "notification-sounds" },
+];
+
+function soundSourceHint(source: SoundSource, info: NotificationSoundsInfo | null): string {
+  if (source === "notification-sounds") {
+    if (info && !info.available) {
+      return "Notification sounds is not installed on this host yet. Better alerts falls back to its own sounds until benklingner/notification-sounds is installed.";
+    }
+    if (info && info.pluginEnabled && info.settingsEnabled) {
+      return "Follows Notification sounds' event mappings, provider/project rules, and volume for agent events. Turn off Enable sounds in Notification sounds (or disable it) to avoid double sounds. Terminal events still use Better alerts.";
+    }
+    return "Follows Notification sounds' event mappings, provider/project rules, and volume for the five agent events. Terminal events still use Better alerts.";
+  }
+  if (info && info.sounds.length > 0) {
+    return "Uses Better alerts' own Events, Providers, and Projects settings. Sounds from Notification sounds are also available in the sound pickers.";
+  }
+  return "Uses Better alerts' own Events, Providers, and Projects settings. Install benklingner/notification-sounds on this host to use its sound library or event mappings.";
+}
 const BACKGROUND_SURFACE_OPTIONS: { label: string; value: BackgroundSurface }[] = [
   { label: "Floating cards", value: "floating" },
   { label: "System notifications", value: "system" },
@@ -47,6 +69,7 @@ const PASEO_NOTIFICATIONS_TIP =
 
 export function GeneralTab(props: TabProps) {
   const { values, update, errorFor, runtime } = props;
+  const nsInfo = useNotificationSoundsInfo(runtime);
   const fontInput = useRef<SettingsInputHandle>(null);
   const seconds = (value: string) => AUTO_DISMISS_SECONDS_OPTIONS.find((option) => String(option) === value);
   const count = (value: string) => MAX_STACKED_CARDS_OPTIONS.find((option) => String(option) === value);
@@ -61,6 +84,14 @@ export function GeneralTab(props: TabProps) {
             options={MODE_OPTIONS}
             error={errorFor("mode")}
             onValueChange={(mode) => update("mode", { mode })}
+          />
+          <SettingsSelect
+            label="Sound source"
+            hint={soundSourceHint(values.soundSource, nsInfo)}
+            value={values.soundSource}
+            options={SOUND_SOURCE_OPTIONS}
+            error={errorFor("soundSource")}
+            onValueChange={(soundSource) => update("soundSource", { soundSource })}
           />
           <SettingsSwitch
             label="Mute alerts"

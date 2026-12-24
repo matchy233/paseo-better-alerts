@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { SystemSound } from "../../shared/contracts";
+import type { NotificationSoundsInfo, SystemSound } from "../../shared/contracts";
+import type { AlertsRuntime } from "../runtime/runtime";
 
 export const DEFAULT_CHOICE = "";
 export const CUSTOM_CHOICE = "custom";
@@ -23,14 +24,30 @@ export function chosenPath(value: string): string | null {
   return value === CUSTOM_CHOICE ? null : value;
 }
 
-export function useSystemSounds(list: () => Promise<SystemSound[]>): SystemSound[] {
-  const [sounds, setSounds] = useState<SystemSound[]>([]);
+export function useNotificationSoundsInfo(runtime: Pick<AlertsRuntime, "notificationSoundsInfo">): NotificationSoundsInfo | null {
+  const [info, setInfo] = useState<NotificationSoundsInfo | null>(null);
   useEffect(() => {
     let active = true;
-    void list().then((found) => active && setSounds(found));
+    void runtime.notificationSoundsInfo().then((found) => active && setInfo(found));
     return () => {
       active = false;
     };
-  }, [list]);
+  }, [runtime]);
+  return info;
+}
+
+export function useAvailableSounds(
+  runtime: Pick<AlertsRuntime, "listSystemSounds" | "notificationSoundsInfo">,
+): SystemSound[] {
+  const [sounds, setSounds] = useState<SystemSound[]>([]);
+  useEffect(() => {
+    let active = true;
+    void Promise.all([runtime.listSystemSounds(), runtime.notificationSoundsInfo()]).then(([system, ns]) => {
+      if (active) setSounds([...system, ...ns.sounds]);
+    });
+    return () => {
+      active = false;
+    };
+  }, [runtime]);
   return sounds;
 }

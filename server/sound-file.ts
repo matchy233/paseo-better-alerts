@@ -2,6 +2,7 @@ import { open, type FileHandle } from "node:fs/promises";
 import { extname, isAbsolute } from "node:path";
 import { MAX_SOUND_BYTES, type LoadSoundResult, type SoundError } from "../shared/contracts";
 import { aiffToWav } from "./aiff";
+import { isNotificationSoundRef, type NotificationSoundsService } from "./notification-sounds";
 
 type LoadedSound = Extract<LoadSoundResult, { ok: true }>;
 
@@ -76,9 +77,15 @@ async function loadFile(file: FileHandle, path: string, format: SoundFormat, cac
   return sound;
 }
 
-export function createSoundLoader(openFile: (path: string) => Promise<FileHandle> = open) {
+export function createSoundLoader(
+  openFile: (path: string) => Promise<FileHandle> = open,
+  notificationSounds?: NotificationSoundsService,
+) {
   const cache = new Map<string, CacheEntry>();
   return async function load(path: string): Promise<LoadSoundResult> {
+    if (notificationSounds && isNotificationSoundRef(path)) {
+      return notificationSounds.loadRef(path);
+    }
     if (!isAbsolute(path)) return { ok: false, error: "not-absolute" };
     const format = FORMATS.get(extname(path).toLowerCase());
     if (!format) return { ok: false, error: "unsupported-type" };

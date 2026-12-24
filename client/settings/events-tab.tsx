@@ -2,6 +2,7 @@ import {
   SettingsAction,
   SettingsCard,
   SettingsInput,
+  SettingsRow,
   SettingsSection,
   SettingsSelect,
   SettingsSwitch,
@@ -13,7 +14,7 @@ import { ALERT_KINDS, type AlertKind, type AlertSettings } from "../../shared/se
 import { KIND_LABEL } from "../labels";
 import type { AlertsRuntime, SoundOutcome, TestOutcome } from "../runtime/runtime";
 import type { ErrorFor, RowKey, TabProps, Update } from "./screen";
-import { chosenPath, soundChoice, useSystemSounds } from "./system-sounds";
+import { chosenPath, soundChoice, useAvailableSounds } from "./system-sounds";
 import { TEST_FAILURE_TEXT } from "./text";
 
 const KIND_HINT: Record<AlertKind, string> = {
@@ -31,16 +32,18 @@ const SOUND_ERROR_TEXT: Record<SoundError, string> = {
   "unsupported-type": "only .wav, .mp3, and .aiff files are supported",
   "not-found": "the file was not found",
   "not-a-file": "the path is not a file",
-  "too-large": "the file is larger than 1 MB",
+  "too-large": "the file is too large",
   "invalid-audio": "the file is not valid audio",
   "read-failed": "the file could not be read",
 };
 
 function describeSound(outcome: SoundOutcome): string {
+  if (outcome.silencedBySource) return "Silenced by Notification sounds settings.";
   const fileNote = outcome.fileError ? `The custom sound was skipped: ${SOUND_ERROR_TEXT[outcome.fileError]}.` : "";
   const played = {
     custom: "Played the custom sound.",
     builtin: "Played the built-in chime.",
+    "notification-sounds": "Played from Notification sounds.",
     none: "No sound played.",
   }[outcome.played];
   const playerNote = outcome.playerError ? `Player error: ${outcome.playerError}` : "";
@@ -80,7 +83,7 @@ function EventCard(props: {
       {sounds.length > 0 && (
         <SettingsSelect
           label="Sound"
-          hint="A system sound, or the built-in chime. Pick a file below for anything else."
+          hint="A system sound, Notification sounds entry, or the built-in chime. Pick a file below for anything else."
           value={choice.value}
           options={choice.options}
           error={errorFor(`${kind}.soundPath`)}
@@ -107,11 +110,18 @@ function EventCard(props: {
       />
       <SettingsAction
         label="Test sound"
-        hint={result || "Plays the file in the box above, or the built-in chime."}
+        hint={
+          result ||
+          (values.soundSource === "notification-sounds" && !kind.startsWith("terminal")
+            ? "Tests the sound resolved from Notification sounds for this event."
+            : "Plays the file in the box above, or the built-in chime.")
+        }
         actionLabel="Test sound"
         onPress={() => {
           setResult("Playing…");
-          void runtime.testSound(kind, currentPath()).then((outcome) => setResult(describeSound(outcome)));
+          void runtime
+            .testEventSound(kind, currentPath(), values.soundSource)
+            .then((outcome) => setResult(describeSound(outcome)));
         }}
       />
     </SettingsCard>
@@ -158,9 +168,17 @@ export function TestCard({ runtime }: { runtime: AlertsRuntime }) {
 }
 
 export function EventsTab({ values, update, errorFor, runtime }: TabProps) {
-  const sounds = useSystemSounds(runtime.listSystemSounds);
+  const sounds = useAvailableSounds(runtime);
   return (
     <SettingsSection title="Events">
+      {values.soundSource === "notification-sounds" && (
+        <SettingsCard>
+          <SettingsRow
+            label="Agent events follow Notification sounds"
+            hint="Sound source is set to Notification sounds on General. Agent events use Notification sounds' mappings, provider/project rules, and volume; terminal events still use the sounds below."
+          />
+        </SettingsCard>
+      )}
       {ALERT_KINDS.map((kind) => (
         <EventCard key={kind} kind={kind} values={values} update={update} errorFor={errorFor} runtime={runtime} sounds={sounds} />
       ))}

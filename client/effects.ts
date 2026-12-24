@@ -3,8 +3,9 @@ import { settingsRpc } from "@getpaseo/plugin";
 import type { AgentTarget } from "../shared/alerts";
 import { CaptureTokenSchema, ClientIdSchema } from "../shared/ids";
 import {
-  claimWindowRpc, electAlertRpc, floatingClicksSubscription, listSystemSoundsRpc, loadSoundRpc, presenceSubscription, reportClientRpc,
-  showFloatingRpc,
+  claimWindowRpc, electAlertRpc, floatingClicksSubscription, listSystemSoundsRpc, loadSoundRpc,
+  notificationSoundsInfoRpc, presenceSubscription, reportClientRpc, resolveNotificationSoundRpc, showFloatingRpc,
+  type NotificationSoundsInfo,
 } from "../shared/contracts";
 import { leads } from "./runtime/peers";
 import type { AlertsRuntimeDeps } from "./runtime/ports";
@@ -25,6 +26,15 @@ import {
 
 const randomId = (prefix: string) =>
   `${prefix}${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+
+const EMPTY_NOTIFICATION_SOUNDS_INFO: NotificationSoundsInfo = {
+  available: false,
+  pluginInstalled: false,
+  pluginEnabled: false,
+  settingsFound: false,
+  settingsEnabled: false,
+  sounds: [],
+};
 
 export function createSettingsStore(client: PluginClientContext, shared?: AlertsWindow): SettingsStore {
   const rpc = settingsRpc(SETTINGS_ID);
@@ -74,6 +84,10 @@ export function createEffects(
     loadSound: (path) =>
       client.rpc(loadSoundRpc, { path }).catch(() => ({ ok: false, error: "read-failed" }) as const),
     listSystemSounds: () => client.rpc(listSystemSoundsRpc, {}).then(({ sounds }) => sounds).catch(() => []),
+    notificationSoundsInfo: () =>
+      client.rpc(notificationSoundsInfoRpc, {}).catch(() => EMPTY_NOTIFICATION_SOUNDS_INFO),
+    resolveNotificationSound: (input) =>
+      client.rpc(resolveNotificationSoundRpc, input).catch(() => ({ status: "fallback" }) as const),
     playAudio: (input) => client.playAudio(input),
     async claimWindow() {
       const desktopDaemonId = await desktopDaemonServerId();

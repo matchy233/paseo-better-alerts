@@ -476,11 +476,11 @@ describe("reconcileSettings", () => {
     // explicitly changing corner clears only "corner" so the chosen corner wins while other fields still merge.
     const fromGeneralMute = stampSettings(AlertSettingsSchema.parse(onDiskLegacyFile), { muted: false }, 2200);
     expect(fromGeneralMute.legacyFields).toEqual([
-      "surface", "corner", "idle", "question", "planReady", "ruleQuestion", "rulePlanReady",
+      "surface", "corner", "idle", "soundSource", "question", "planReady", "ruleQuestion", "rulePlanReady",
     ]);
     const withExplicitCorner = stampSettings(fromGeneralMute, { floatingCorner: "top-right" }, 2300);
     expect(withExplicitCorner.legacyFields).toEqual([
-      "surface", "idle", "question", "planReady", "ruleQuestion", "rulePlanReady",
+      "surface", "idle", "soundSource", "question", "planReady", "ruleQuestion", "rulePlanReady",
     ]);
     expect(await toggleMuted(inPlaceUpgraded, () => 2500)).toBe(false);
     expect((await inPlaceUpgraded.read())?.legacy).toBe(true);
@@ -500,6 +500,7 @@ describe("reconcileSettings", () => {
         backgroundSurface: "system",
         floatingCorner: "system",
         idleTimeoutMinutes: 10,
+        soundSource: "notification-sounds",
         updatedAt: 1000,
         events: {
           ...settingsWith().events,
@@ -518,6 +519,7 @@ describe("reconcileSettings", () => {
         backgroundSurface: "system",
         floatingCorner: "top-right",
         idleTimeoutMinutes: 10,
+        soundSource: "notification-sounds",
         events: expect.objectContaining({
           question: { enabled: false, soundPath: "q.wav" },
           planReady: { enabled: false, soundPath: "p.wav" },
@@ -584,7 +586,7 @@ describe("reconcileSettings", () => {
       expect(values.idleTimeoutMinutes).toBe(10);
       expect(values.updatedAt).toBe(2000);
       expect(values.legacyFields).toEqual([
-        "surface", "corner", "question", "planReady", "ruleQuestion", "rulePlanReady",
+        "surface", "corner", "soundSource", "question", "planReady", "ruleQuestion", "rulePlanReady",
       ]);
     }
     expect(await reconcileSettings([hostA.store, hostB.store])).toBe(false);
@@ -715,7 +717,7 @@ describe("reconcileSettings", () => {
         floatingCorner: "top-right",
         updatedAt: 2000,
       });
-      expect(values.legacyFields).toEqual(["idle", "question", "planReady", "ruleQuestion", "rulePlanReady"]);
+      expect(values.legacyFields).toEqual(["idle", "soundSource", "question", "planReady", "ruleQuestion", "rulePlanReady"]);
     }
 
     // Both partially migrated hosts synchronize a codex question sound override, then host A clears it back to event sound.

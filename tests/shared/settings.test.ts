@@ -81,6 +81,7 @@ describe("alert settings", () => {
       backgroundSurface: "system",
       floatingCorner: "system",
       idleTimeoutMinutes: 5,
+      soundSource: "notification-sounds",
       providerRules: {
         claude: { name: "Claude", mode: "custom", soundPaths: { needsInput: "n.wav", question: "q.wav", planReady: "p.wav" } },
       },
@@ -120,6 +121,7 @@ describe("alert settings", () => {
       muted: true,
       backgroundSurface: "system",
       idleTimeoutMinutes: 5,
+      soundSource: "notification-sounds",
       updatedAt: 2000,
       events: expect.objectContaining({
         question: { enabled: false, soundPath: "q.wav" },
@@ -137,6 +139,7 @@ describe("alert settings", () => {
       backgroundSurface: "system",
       floatingCorner: "top-right",
       idleTimeoutMinutes: 10,
+      soundSource: "better-alerts",
       updatedAt: 2500,
       events: {
         needsInput: { enabled: true, soundPath: "" },
@@ -169,6 +172,7 @@ describe("alert settings", () => {
       { autoDismissSeconds: 5 },
       { maxStackedCards: 7 },
       { idleTimeoutMinutes: 2 },
+      { soundSource: "other" },
       { updatedAt: -1 },
       { updatedAt: 1.5 },
     ]) {

@@ -4,13 +4,15 @@ import {
   type AlertSignal,
 } from "./attention";
 import { chimeBase64 } from "./chimes";
-import type { FloatingFailure, LoadSoundResult, SoundError, SystemSound } from "../../shared/contracts";
+import type {
+  FloatingFailure, LoadSoundResult, NotificationSoundsInfo, ResolveNotificationSoundResult, SoundError, SystemSound,
+} from "../../shared/contracts";
 import { toCssFontFamily } from "../../shared/font";
 import { createFloatingSession, type FloatingSession } from "./floating-session";
 import { createHostObserver, type AgentInfo, type HostObserver, type HostSummary } from "./observer";
 import { createPresence, type Presence } from "./presence";
 import { isSilentPlan, planAlert, type AlertPlan, type AlertSource } from "./routing";
-import { AlertSettingsSchema, resolveCorner, type AlertKind, type AlertSettings } from "../../shared/settings";
+import { AlertSettingsSchema, resolveCorner, type AlertKind, type AlertSettings, type SoundSource } from "../../shared/settings";
 import type { HostId, ProjectId, WorkspaceId } from "../../shared/ids";
 import type {
   AlertsRuntimeDeps, FloatingRequest, FloatingSurface, SystemNotificationFailure, ToastCardRequest,
@@ -19,9 +21,10 @@ import type {
 export type { AlertsRuntimeDeps, FloatingRequest, FloatingSurface } from "./ports";
 
 export interface SoundOutcome {
-  played: "custom" | "builtin" | "none";
+  played: "custom" | "builtin" | "notification-sounds" | "none";
   fileError: SoundError | null;
   playerError: string | null;
+  silencedBySource?: boolean;
 }
 export type TestOutcome =
   | { ok: true }
@@ -34,7 +37,9 @@ export interface AlertsRuntime {
   syncRole(): void;
   showFloatingHere(request: FloatingRequest): Promise<FloatingFailure | null>;
   listSystemSounds(): Promise<SystemSound[]>;
+  notificationSoundsInfo(): Promise<NotificationSoundsInfo>;
   testSound(kind: AlertKind, soundPath: string): Promise<SoundOutcome>;
+  testEventSound(kind: AlertKind, soundPath: string, soundSource: SoundSource): Promise<SoundOutcome>;
   testToast(): Promise<TestOutcome>;
   testFloating(): Promise<TestOutcome>;
   testSystemNotification(): Promise<TestOutcome>;
@@ -43,6 +48,14 @@ export interface AlertsRuntime {
 }
 
 const SAMPLE_SETTINGS = AlertSettingsSchema.parse({});
+const EMPTY_NOTIFICATION_SOUNDS_INFO: NotificationSoundsInfo = {
+  available: false,
+  pluginInstalled: false,
+  pluginEnabled: false,
+  settingsFound: false,
+  settingsEnabled: false,
+  sounds: [],
+};
 const FLOATING_PLATFORMS: ReadonlySet<string | null> = new Set(["win32", "darwin"]);
 export { USE_REPORT_INTERVAL_MS } from "./presence";
 
@@ -217,7 +230,12 @@ class Runtime {
 
   private async projectId(input: { host: HostSummary; workspaceId: WorkspaceId | null; settings: AlertSettings }): Promise<ProjectId | null> {
     const { host, workspaceId, settings } = input;
-    if (workspaceId === null || Object.keys(settings.projectRules).length === 0) return null;
+    if (
+      workspaceId === null ||
+      (Object.keys(settings.projectRules).length === 0 && settings.soundSource !== "notification-sounds")
+    ) {
+      return null;
+    }
     return this.observer.projectId(host.hostId, workspaceId);
   }
 
@@ -233,12 +251,65 @@ class Runtime {
     return signal.source === "agent" ? this.observer.agentInfo(host.hostId, signal.event.agentId) : Promise.resolve(null);
   }
 
+  private async resolveNotificationSound(
+    kind: AlertKind,
+    source: Pick<AlertSource, "provider" | "projectId">,
+  ): Promise<ResolveNotificationSoundResult> {
+    if (!this.deps.resolveNotificationSound) return { status: "fallback" };
+    try {
+      return await this.deps.resolveNotificationSound({
+        kind,
+        provider: source.provider,
+        projectId: source.projectId,
+      });
+    } catch {
+      return { status: "fallback" };
+    }
+  }
+
+  async playEventSound(
+    kind: AlertKind,
+    path: string,
+    soundSource: SoundSource,
+    source: Pick<AlertSource, "provider" | "projectId">,
+  ): Promise<SoundOutcome> {
+    if (this.lifetime.signal.aborted) return { played: "none", fileError: null, playerError: null };
+    if (soundSource === "notification-sounds") {
+      const resolved = await this.resolveNotificationSound(kind, source);
+      if (this.lifetime.signal.aborted) return { played: "none", fileError: null, playerError: null };
+      if (resolved.status === "silent") {
+        return { played: "none", fileError: null, playerError: null, silencedBySource: true };
+      }
+      if (resolved.status === "play") {
+        const playerError = await this.tryPlay({ base64: resolved.base64, mimeType: resolved.mimeType });
+        if (this.lifetime.signal.aborted) return { played: "none", fileError: null, playerError: null };
+        if (playerError === null) return { played: "notification-sounds", fileError: null, playerError: null };
+        const builtinError = await this.tryPlay({ base64: chimeBase64(kind), mimeType: "audio/wav" });
+        return {
+          played: !this.lifetime.signal.aborted && builtinError === null ? "builtin" : "none",
+          fileError: null,
+          playerError,
+        };
+      }
+    }
+    return this.testSound(kind, path);
+  }
+
+  testEventSound(kind: AlertKind, path: string, soundSource: SoundSource): Promise<SoundOutcome> {
+    return this.playEventSound(kind, path, soundSource, { provider: null, projectId: null });
+  }
+
+  notificationSoundsInfo(): Promise<NotificationSoundsInfo> {
+    if (!this.deps.notificationSoundsInfo) return Promise.resolve(EMPTY_NOTIFICATION_SOUNDS_INFO);
+    return this.deps.notificationSoundsInfo().catch(() => EMPTY_NOTIFICATION_SOUNDS_INFO);
+  }
+
   private async plan(input: { host: HostSummary; signal: AlertSignal; settings: AlertSettings }) {
     const { host, signal, settings } = input;
     const agent = await this.agentInfo(host, signal);
     const kind = signalKind(signal, agent?.permissionKind ?? null);
     const source = await this.alertSource({ host, signal, agent, settings });
-    return { agent, kind, plan: planAlert(settings, kind, this.planContext({ host, signal, source })) };
+    return { agent, kind, source, plan: planAlert(settings, kind, this.planContext({ host, signal, source })) };
   }
 
   private async deliver(host: HostSummary, signal: AlertSignal): Promise<void> {
@@ -251,9 +322,9 @@ class Runtime {
         eventKey: signalEventKey(host.hostId, signal),
       })) || !this.leading()) return;
       if (settings.muted || settings.mode === "off") return;
-      const { agent, kind, plan } = await this.plan({ host, signal, settings });
+      const { agent, kind, source, plan } = await this.plan({ host, signal, settings });
       if (!this.leading() || isSilentPlan(plan)) return;
-      if (plan.sound !== null) void this.testSound(kind, plan.sound).catch(() => {});
+      if (plan.sound !== null) void this.playEventSound(kind, plan.sound, settings.soundSource, source).catch(() => {});
       await this.deliverCard({ host, signal, agent, kind, settings, surface: plan.visual });
     } catch {}
   }
@@ -401,7 +472,9 @@ export function createAlertsRuntime(deps: AlertsRuntimeDeps): AlertsRuntime {
     syncRole: runtime.syncRole.bind(runtime),
     showFloatingHere: runtime.showFloatingHere.bind(runtime),
     listSystemSounds: () => deps.listSystemSounds(),
+    notificationSoundsInfo: runtime.notificationSoundsInfo.bind(runtime),
     testSound: runtime.testSound.bind(runtime),
+    testEventSound: runtime.testEventSound.bind(runtime),
     testToast: runtime.testToast.bind(runtime),
     testFloating: runtime.testFloating.bind(runtime),
     testSystemNotification: runtime.testSystemNotification.bind(runtime),

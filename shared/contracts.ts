@@ -2,9 +2,20 @@ import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { AlertCardSchema, AlertTargetSchema, FloatingThemeSchema } from "./alerts";
 import { CaptureTokenSchema, ClientIdSchema, DaemonServerIdSchema, HostIdSchema } from "./ids";
-import { ResolvedCornerSchema } from "./settings";
+import { AlertKindSchema, ResolvedCornerSchema } from "./settings";
 
 export const MAX_SOUND_BYTES = 1_048_576;
+export const MAX_NOTIFICATION_SOUND_BYTES = 5 * 1024 * 1024;
+export const SOUND_MIME_TYPES = [
+  "audio/mpeg",
+  "audio/wav",
+  "audio/ogg",
+  "audio/mp4",
+  "audio/aac",
+  "audio/flac",
+] as const;
+export const SoundMimeTypeSchema = z.enum(SOUND_MIME_TYPES);
+export type SoundMimeType = z.infer<typeof SoundMimeTypeSchema>;
 
 export const FLOATING_FAILURES = [
   "unsupported-platform",
@@ -69,7 +80,7 @@ export const LoadSoundResultSchema = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(true),
     base64: z.string(),
-    mimeType: z.enum(["audio/mpeg", "audio/wav"]),
+    mimeType: SoundMimeTypeSchema,
   }),
   z.object({ ok: z.literal(false), error: z.enum(SOUND_ERRORS) }),
 ]);
@@ -86,6 +97,39 @@ export const listSystemSoundsRpc = defineRpc({
   name: "alerts.list-system-sounds",
   input: z.object({}),
   output: z.object({ sounds: z.array(SystemSoundSchema) }),
+});
+
+export const NotificationSoundsInfoSchema = z.object({
+  available: z.boolean(),
+  pluginInstalled: z.boolean(),
+  pluginEnabled: z.boolean(),
+  settingsFound: z.boolean(),
+  settingsEnabled: z.boolean(),
+  sounds: z.array(SystemSoundSchema),
+});
+export type NotificationSoundsInfo = z.infer<typeof NotificationSoundsInfoSchema>;
+export const notificationSoundsInfoRpc = defineRpc({
+  name: "alerts.notification-sounds-info",
+  input: z.object({}),
+  output: NotificationSoundsInfoSchema,
+});
+
+export const ResolveNotificationSoundInputSchema = z.object({
+  kind: AlertKindSchema,
+  provider: z.string().nullable(),
+  projectId: z.string().nullable(),
+});
+export type ResolveNotificationSoundInput = z.infer<typeof ResolveNotificationSoundInputSchema>;
+export const ResolveNotificationSoundResultSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("play"), base64: z.string(), mimeType: SoundMimeTypeSchema }),
+  z.object({ status: z.literal("silent") }),
+  z.object({ status: z.literal("fallback") }),
+]);
+export type ResolveNotificationSoundResult = z.infer<typeof ResolveNotificationSoundResultSchema>;
+export const resolveNotificationSoundRpc = defineRpc({
+  name: "alerts.resolve-notification-sound",
+  input: ResolveNotificationSoundInputSchema,
+  output: ResolveNotificationSoundResultSchema,
 });
 
 export const presenceSubscription = defineSubscription({

@@ -358,3 +358,78 @@ it("elects before focused-agent suppression so subsequent identical alerts on an
   expect(winA.deps.showToast).not.toHaveBeenCalled();
   expect(winB.deps.showToast).toHaveBeenCalledOnce();
 });
+
+it("delegates agent event audio to Notification sounds when soundSource is notification-sounds and falls back for terminals or missing sounds", async () => {
+  const { deps, start, alert, terminalAlert } = fixture({ title: "Agent" });
+  const resolveNotificationSound = vi
+    .fn<NonNullable<AlertsRuntimeDeps["resolveNotificationSound"]>>()
+    .mockResolvedValueOnce({ status: "play", base64: "T0dH", mimeType: "audio/ogg" })
+    .mockResolvedValueOnce({ status: "silent" })
+    .mockResolvedValueOnce({ status: "fallback" });
+  const withNs = { ...deps, resolveNotificationSound };
+  withNs.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ soundSource: "notification-sounds" }));
+  const runtime = createAlertsRuntime(withNs);
+  runtimes.push(runtime);
+  runtime.setHosts([host]);
+
+  // 1. Agent alert resolves via Notification sounds with projectId fetched even when projectRules is empty.
+  await alert({ notification: { title: "Agent", body: "Allow?", data: { workspaceId: "w1" } } });
+  expect(resolveNotificationSound).toHaveBeenNthCalledWith(1, {
+    kind: "needsInput",
+    provider: null,
+    projectId: "p1",
+  });
+  expect(withNs.playAudio).toHaveBeenLastCalledWith({ base64: "T0dH", mimeType: "audio/ogg" });
+  expect(withNs.loadSound).not.toHaveBeenCalled();
+
+  // 2. Notification sounds returning silent skips audio while still showing the card.
+  withNs.playAudio.mockClear();
+  withNs.showToast.mockClear();
+  await alert();
+  expect(withNs.playAudio).not.toHaveBeenCalled();
+  expect(withNs.showToast).toHaveBeenCalledOnce();
+
+  // 3. Fallback plays Better alerts' own sound/chime (also covers terminal events).
+  withNs.playAudio.mockClear();
+  await terminalAlert("needs_input");
+  expect(withNs.playAudio).toHaveBeenCalledOnce();
+
+  // 4. testEventSound reports silencedBySource, notification-sounds, and player-error builtin fallback cleanly.
+  resolveNotificationSound
+    .mockResolvedValueOnce({ status: "silent" })
+    .mockResolvedValueOnce({ status: "play", base64: "T0dH", mimeType: "audio/ogg" })
+    .mockResolvedValueOnce({ status: "play", base64: "T0dH", mimeType: "audio/ogg" });
+  expect(await runtime.testEventSound("needsInput", "", "notification-sounds")).toEqual({
+    played: "none",
+    fileError: null,
+    playerError: null,
+    silencedBySource: true,
+  });
+  expect(await runtime.testEventSound("needsInput", "", "notification-sounds")).toEqual({
+    played: "notification-sounds",
+    fileError: null,
+    playerError: null,
+  });
+  withNs.playAudio.mockRejectedValueOnce(new Error("decode-failed"));
+  expect(await runtime.testEventSound("needsInput", "", "notification-sounds")).toEqual({
+    played: "builtin",
+    fileError: null,
+    playerError: "decode-failed",
+  });
+
+  // 5. notificationSoundsInfo falls back to empty when port is absent and returns port value when present.
+  expect(await runtime.notificationSoundsInfo()).toMatchObject({ available: false, sounds: [] });
+  const withInfo = createAlertsRuntime({
+    ...deps,
+    notificationSoundsInfo: vi.fn().mockResolvedValue({
+      available: true,
+      pluginInstalled: true,
+      pluginEnabled: true,
+      settingsFound: true,
+      settingsEnabled: false,
+      sounds: [{ name: "Ping", path: "ns:bundled:UI/Ping" }],
+    }),
+  });
+  runtimes.push(withInfo);
+  expect(await withInfo.notificationSoundsInfo()).toMatchObject({ available: true, pluginInstalled: true });
+});

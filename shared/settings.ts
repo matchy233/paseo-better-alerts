@@ -21,6 +21,10 @@ export const BACKGROUND_SURFACES = ["floating", "system", "in-app"] as const;
 export const BackgroundSurfaceSchema = z.enum(BACKGROUND_SURFACES);
 export type BackgroundSurface = z.infer<typeof BackgroundSurfaceSchema>;
 
+export const SOUND_SOURCES = ["better-alerts", "notification-sounds"] as const;
+export const SoundSourceSchema = z.enum(SOUND_SOURCES);
+export type SoundSource = z.infer<typeof SoundSourceSchema>;
+
 export const RESOLVED_CORNERS = ["bottom-right", "top-right"] as const;
 export const ResolvedCornerSchema = z.enum(RESOLVED_CORNERS);
 export type ResolvedCorner = z.infer<typeof ResolvedCornerSchema>;
@@ -57,6 +61,7 @@ export const MIGRATED_FIELDS = [
   "surface",
   "corner",
   "idle",
+  "soundSource",
   "question",
   "planReady",
   "ruleQuestion",
@@ -97,6 +102,9 @@ function inferMigratedFields(input: Record<string, unknown>): MigratedField[] {
   }
   if (input.idleTimeoutMinutes === undefined) {
     fields.push("idle");
+  }
+  if (input.soundSource === undefined) {
+    fields.push("soundSource");
   }
   const events = isRecord(input.events) ? input.events : undefined;
   const missingQuestion = !events || events.question === undefined;
@@ -148,6 +156,7 @@ const RawAlertSettingsSchema = z.object({
   suppressWhenAgentFocused: z.boolean().default(true),
   includeSubagents: z.boolean().default(true),
   idleTimeoutMinutes: z.literal(IDLE_TIMEOUT_MINUTES_OPTIONS).default(0),
+  soundSource: SoundSourceSchema.default("better-alerts"),
   providerRules: z.record(z.string(), AlertRuleSchema).default({}),
   projectRules: z.record(z.string(), AlertRuleSchema).default({}),
   updatedAt: z.number().int().nonnegative().default(0),
@@ -175,6 +184,7 @@ function editedMigratedFields(base: AlertSettings, patch: AlertSettingsPatch): S
   if (patch.backgroundSurface !== undefined) edited.add("surface");
   if (patch.floatingCorner !== undefined) edited.add("corner");
   if (patch.idleTimeoutMinutes !== undefined) edited.add("idle");
+  if (patch.soundSource !== undefined) edited.add("soundSource");
   if (
     patch.events &&
     (patch.events.question.enabled !== base.events.question.enabled ||
@@ -344,6 +354,7 @@ export function toLegacySnapshotValues(
   const {
     backgroundSurface,
     idleTimeoutMinutes: _idle,
+    soundSource: _soundSource,
     legacyFields: _legacy,
     legacyEditedRuleSounds: _editedSlots,
     floatingCorner,
@@ -423,6 +434,7 @@ export function mergeLegacySettings(
     return owner.floatingCorner === "system" ? "system" : migrated.floatingCorner;
   });
   const idleTimeoutMinutes = resolveField("idle", migrated.idleTimeoutMinutes, (owner) => owner.idleTimeoutMinutes);
+  const soundSource = resolveField("soundSource", migrated.soundSource, (owner) => owner.soundSource);
   const question = resolveField("question", migrated.events.question, (owner) => owner.events.question);
   const planReady = resolveField("planReady", migrated.events.planReady, (owner) => owner.events.planReady);
 
@@ -461,6 +473,7 @@ export function mergeLegacySettings(
     backgroundSurface,
     floatingCorner,
     idleTimeoutMinutes,
+    soundSource,
     providerRules,
     projectRules,
     events: {

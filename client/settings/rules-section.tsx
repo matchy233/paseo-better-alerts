@@ -170,6 +170,12 @@ export function RulesSection(props: {
     <SettingsSection title={text.title}>
       <SettingsCard>
         <SettingsRow label={text.intro} />
+        {values.soundSource === "notification-sounds" && (
+          <SettingsRow
+            label="Sound source is set to Notification sounds"
+            hint="Agent event sound overrides follow Notification sounds' rules. Cards only, no sound and No alerts rules here still apply, and terminal sound overrides in project rules still apply."
+          />
+        )}
         {targets.status === "loading" && (
           <SettingsRow label={text.loading}>
             <Loading />
