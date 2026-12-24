@@ -242,4 +242,34 @@ describe("election", () => {
     expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "dup-key" })).toBe(false);
     expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "dup-key" })).toBe(true);
   });
+
+  it("delivers repeated alerts when a new window joins between occurrences and avoids duplicates after focused-agent suppression", () => {
+    let clock = 1_000_000;
+    const { election, attach, report } = setup(() => clock);
+    attach("winA");
+    report("winA", true, ["h"], 0);
+
+    // Event 1: only winA is connected to host h.
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "join-key" })).toBe(true);
+
+    // winB connects after Event 1 and becomes active before Event 2 arrives within 5s.
+    clock += 1_000;
+    attach("winB");
+    report("winB", true, ["h"], 0);
+    clock += 1_000;
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "join-key" })).toBe(true);
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "join-key" })).toBe(false);
+
+    // Focused-agent suppression: winA suppresses Event 1 before elect(), only winB calls elect() and loses.
+    clock += EVENT_CLAIM_TTL_MS;
+    report("winA", true, ["h"], 0);
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "supp-key" })).toBe(false);
+
+    // Focus moves to winB viewing another agent; Event 2 must alert only on winB, never on winA.
+    clock += 1_000;
+    report("winB", true, ["h"], 0);
+    clock += 500;
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "supp-key" })).toBe(false);
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "supp-key" })).toBe(true);
+  });
 });

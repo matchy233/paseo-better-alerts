@@ -91,63 +91,98 @@ interface EventClaim {
   clientId: ClientId;
   hostId: HostId;
   expiresAt: number;
-  seen: Set<ClientId>;
+  /** Other attached clients listening on hostId when clientId won; only those clients should be deduplicated by this claim. */
+  pending: Set<ClientId>;
 }
 
-function pruneExpiredClaims(claims: Map<string, EventClaim[]>, currentNow: number): void {
+interface RecentLoss {
+  winnerId: ClientId;
+  winnerUsedSeq: number;
+  loserId: ClientId;
+  hostId: HostId;
+  expiresAt: number;
+}
+
+function pruneQueues<T extends { expiresAt: number }>(
+  queues: Map<string, T[]>,
+  currentNow: number,
+): void {
   let total = 0;
-  for (const [key, queue] of claims) {
+  for (const [key, queue] of queues) {
     let write = 0;
-    for (const claim of queue) {
-      if (claim.expiresAt > currentNow) queue[write++] = claim;
+    for (const item of queue) {
+      if (item.expiresAt > currentNow) queue[write++] = item;
     }
     queue.length = write;
     if (queue.length === 0) {
-      claims.delete(key);
+      queues.delete(key);
     } else {
       total += queue.length;
     }
   }
   while (total > EVENT_CLAIM_LIMIT) {
-    const oldest = claims.entries().next().value;
+    const oldest = queues.entries().next().value;
     if (!oldest) break;
     const [key, queue] = oldest;
     queue.shift();
     total--;
-    if (queue.length === 0) claims.delete(key);
+    if (queue.length === 0) queues.delete(key);
   }
 }
 
-function clearClaimsFor(
-  claims: Map<string, EventClaim[]>,
-  clientId: ClientId,
-  retainedHosts?: ReadonlySet<HostId>,
-): void {
-  for (const [key, queue] of claims) {
+function clearQueueEntries<T>(queues: Map<string, T[]>, shouldRemove: (item: T) => boolean): void {
+  for (const [key, queue] of queues) {
     let write = 0;
-    for (const claim of queue) {
-      const keep = claim.clientId !== clientId || (retainedHosts !== undefined && retainedHosts.has(claim.hostId));
-      if (keep) queue[write++] = claim;
+    for (const item of queue) {
+      if (!shouldRemove(item)) queue[write++] = item;
     }
     queue.length = write;
-    if (queue.length === 0) claims.delete(key);
+    if (queue.length === 0) queues.delete(key);
   }
 }
 
-function recordClaim(claims: Map<string, EventClaim[]>, eventKey: string, claim: EventClaim): void {
-  const queue = claims.get(eventKey);
+function pushQueueEntry<T>(queues: Map<string, T[]>, eventKey: string, item: T): void {
+  const queue = queues.get(eventKey);
   if (queue) {
-    queue.push(claim);
+    queue.push(item);
   } else {
-    claims.set(eventKey, [claim]);
+    queues.set(eventKey, [item]);
   }
+}
+
+function consumeRecentLoss(
+  losses: Map<string, RecentLoss[]>,
+  eventKey: string,
+  winnerId: ClientId,
+  winnerUsedSeq: number,
+  loserId: ClientId,
+): boolean {
+  const queue = losses.get(eventKey);
+  if (!queue) return false;
+  const index = queue.findIndex(
+    (entry) =>
+      entry.winnerId === winnerId && entry.winnerUsedSeq === winnerUsedSeq && entry.loserId === loserId,
+  );
+  if (index === -1) return false;
+  queue.splice(index, 1);
+  if (queue.length === 0) losses.delete(eventKey);
+  return true;
 }
 
 export function createElection(now: () => number = Date.now): Election {
   // Detached entries stay so a window that reconnects keeps its rank.
   const clients = new Map<ClientId, Entry>();
   const claimedEvents = new Map<string, EventClaim[]>();
+  const recentLosses = new Map<string, RecentLoss[]>();
   let counter = 0;
+  function clearFor(clientId: ClientId, retainedHosts?: ReadonlySet<HostId>): void {
+    const dropped = (hostId: HostId) => retainedHosts === undefined || !retainedHosts.has(hostId);
+    clearQueueEntries(claimedEvents, (claim) => claim.clientId === clientId && dropped(claim.hostId));
+    clearQueueEntries(
+      recentLosses,
+      (loss) => (loss.winnerId === clientId || loss.loserId === clientId) && dropped(loss.hostId),
+    );
+  }
   return {
     attach(clientId, signal) {
       if (signal.aborted) return;
@@ -169,7 +204,7 @@ export function createElection(now: () => number = Date.now): Election {
       signal.addEventListener("abort", () => {
         attached.attachments--;
         if (attached.attachments === 0) {
-          clearClaimsFor(claimedEvents, clientId);
+          clearFor(clientId);
           forgetOldestDetached(clients);
         }
       }, { once: true });
@@ -178,7 +213,7 @@ export function createElection(now: () => number = Date.now): Election {
       const entry = clients.get(clientId);
       if (!entry?.attachments) return;
       entry.hostIds = new Set(hostIds);
-      clearClaimsFor(claimedEvents, clientId, entry.hostIds);
+      clearFor(clientId, entry.hostIds);
       const currentNow = now();
       if (used) {
         const nextActiveAt = currentNow - (idleMs ?? 0);
@@ -209,10 +244,11 @@ export function createElection(now: () => number = Date.now): Election {
         }
       }
       if (eventKey) {
-        pruneExpiredClaims(claimedEvents, currentNow);
+        pruneQueues(claimedEvents, currentNow);
+        pruneQueues(recentLosses, currentNow);
         const queue = claimedEvents.get(eventKey);
         if (queue) {
-          // FIFO claim queue matches each client to the earliest unseen occurrence without clobbering in-flight events.
+          // Only clients already listening when a winner alerted are in pending; later joiners and suppressed events are unaffected.
           for (let i = 0; i < queue.length; ) {
             const existing = queue[i]!;
             const owner = clients.get(existing.clientId);
@@ -225,37 +261,49 @@ export function createElection(now: () => number = Date.now): Election {
               queue.splice(i, 1);
               continue;
             }
-            if (!existing.seen.has(clientId)) {
-              existing.seen.add(clientId);
-              return existing.clientId === clientId;
+            if (existing.pending.has(clientId)) {
+              existing.pending.delete(clientId);
+              if (existing.pending.size === 0) queue.splice(i, 1);
+              if (queue.length === 0) claimedEvents.delete(eventKey);
+              return false;
             }
             i += 1;
           }
           if (queue.length === 0) claimedEvents.delete(eventKey);
         }
       }
-      if (!hasListeningClient) {
-        if (eventKey && clients.get(clientId)?.attachments) {
-          recordClaim(claimedEvents, eventKey, {
+      if (!hasListeningClient) return true;
+      const winner = pickWinner(clients, hostId, currentNow, idleTimeoutMs);
+      if (!winner) return false;
+      if (winner[0] !== clientId) {
+        if (eventKey) {
+          pushQueueEntry(recentLosses, eventKey, {
+            winnerId: winner[0],
+            winnerUsedSeq: winner[1].usedSeq,
+            loserId: clientId,
+            hostId,
+            expiresAt: currentNow + EVENT_CLAIM_TTL_MS,
+          });
+        }
+        return false;
+      }
+      if (eventKey) {
+        const pending = new Set<ClientId>();
+        for (const [peerId, entry] of clients) {
+          if (peerId === clientId || entry.attachments <= 0 || !entry.hostIds.has(hostId)) continue;
+          if (consumeRecentLoss(recentLosses, eventKey, clientId, winner[1].usedSeq, peerId)) continue;
+          pending.add(peerId);
+        }
+        if (pending.size > 0) {
+          pushQueueEntry(claimedEvents, eventKey, {
             clientId,
             hostId,
             expiresAt: currentNow + EVENT_CLAIM_TTL_MS,
-            seen: new Set([clientId]),
+            pending,
           });
         }
-        return true;
       }
-      const winner = pickWinner(clients, hostId, currentNow, idleTimeoutMs);
-      if (!winner) return false;
-      if (eventKey) {
-        recordClaim(claimedEvents, eventKey, {
-          clientId: winner[0],
-          hostId,
-          expiresAt: currentNow + EVENT_CLAIM_TTL_MS,
-          seen: new Set([clientId]),
-        });
-      }
-      return winner[0] === clientId;
+      return true;
     },
   };
 }
