@@ -1,6 +1,7 @@
 import {
-  AlertSettingsSchema, isLegacySettings, isWireLegacySettings, mergeLegacySettings, MIGRATED_FIELDS, stampSettings,
-  toLegacySnapshotValues, toLegacyWireSettings, toWireSettings, type AlertSettings, type ResolvedCorner,
+  AlertSettingsSchema, isLegacySettings, isMissingSoundSourceWire, isWireLegacySettings, mergeLegacySettings,
+  MIGRATED_FIELDS, stampSettings, toLegacySnapshotValues, toLegacyWireSettings, toWireSettings,
+  type AlertSettings, type ResolvedCorner,
 } from "../../shared/settings";
 
 // Paseo's PluginSettingsStore returns revision "missing" when alerts.json does not exist on disk.
@@ -265,8 +266,8 @@ export function createRpcSettingsStore(
     async write(revision, values) {
       try {
         let next = values;
-        // Older 0.3.2 peer bundles on the shared WINDOW_KEY call write() directly with wire-legacy payloads.
-        if (isWireLegacySettings(values)) {
+        // Older peer bundles (0.3.2 or pre-0.4.0 without soundSource) on WINDOW_KEY call write() directly.
+        if (isWireLegacySettings(values) || isMissingSoundSourceWire(values)) {
           const current = lastRead?.revision === revision ? lastRead : await read();
           const hasUpgradedCurrent = Boolean(current && isPersisted(current) && !isWireLegacySnapshot(current));
           if (hasUpgradedCurrent && updatedAtOf(current!.values) >= updatedAtOf(values)) return false;

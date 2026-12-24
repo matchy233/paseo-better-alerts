@@ -162,6 +162,47 @@ describe("alert settings", () => {
       }),
     });
     expect(mergedPartial?.legacyFields).toBeUndefined();
+
+    // Full pre-0.4.0 snapshot (7-key events, backgroundSurface, idleTimeoutMinutes, no soundSource) marks only soundSource as migrated.
+    const rawPreSoundSource = {
+      backgroundSurface: "system",
+      floatingCorner: "top-right",
+      idleTimeoutMinutes: 10,
+      updatedAt: 2600,
+      events: {
+        needsInput: { enabled: true, soundPath: "" },
+        question: { enabled: true, soundPath: "" },
+        planReady: { enabled: true, soundPath: "" },
+        error: { enabled: true, soundPath: "" },
+        completion: { enabled: false, soundPath: "" },
+        terminalNeedsInput: { enabled: true, soundPath: "" },
+        terminalFinished: { enabled: false, soundPath: "" },
+      },
+    };
+    expect(isLegacySettings(rawPreSoundSource)).toBe(true);
+    const preSoundSource = AlertSettingsSchema.parse(rawPreSoundSource);
+    expect(preSoundSource.legacyFields).toEqual(["soundSource"]);
+    const mergedPreSoundSource = mergeLegacySettings(full, preSoundSource);
+    expect(mergedPreSoundSource?.soundSource).toBe("notification-sounds");
+    expect(mergedPreSoundSource?.legacyFields).toBeUndefined();
+
+    // Partially migrated pre-0.4.0 snapshot with existing legacyFields appends soundSource in canonical order,
+    // while an explicit soundSource with remaining legacyFields does not re-add soundSource.
+    const partialPreSoundSource = AlertSettingsSchema.parse({
+      backgroundSurface: "floating",
+      floatingCorner: "bottom-right",
+      idleTimeoutMinutes: 0,
+      legacyFields: ["idle", "question", "planReady"],
+      updatedAt: 2700,
+      events: AlertSettingsSchema.parse({}).events,
+    });
+    expect(partialPreSoundSource.legacyFields).toEqual(["idle", "soundSource", "question", "planReady"]);
+    const explicitSoundSourceWithLegacy = AlertSettingsSchema.parse({
+      soundSource: "notification-sounds",
+      legacyFields: ["idle"],
+      events: AlertSettingsSchema.parse({}).events,
+    });
+    expect(explicitSoundSourceWithLegacy.legacyFields).toEqual(["idle"]);
   });
 
   it("rejects invalid settings values", () => {

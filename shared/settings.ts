@@ -74,7 +74,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** True when a raw stored settings object omits fields added in the current schema (0.3.2 daemon/bundle payload). */
+function hasMissingSoundSource(raw: Record<string, unknown>): boolean {
+  if (raw.soundSource !== undefined) return false;
+  return Array.isArray(raw.legacyFields) || isRecord(raw.events);
+}
+
+/** True when a raw stored settings object omits fields added after 0.3.2 (0.3.2 daemon/bundle payload). */
 export function isWireLegacySettings(raw: unknown): boolean {
   if (!isRecord(raw)) return false;
   if (!("backgroundSurface" in raw) || !("idleTimeoutMinutes" in raw)) return true;
@@ -82,11 +87,16 @@ export function isWireLegacySettings(raw: unknown): boolean {
   return !("question" in raw.events) || !("planReady" in raw.events);
 }
 
-/** True for both raw 0.3.2 payloads and in-place migrated 0.3.2 files that still carry unedited migrated defaults. */
+/** True when a raw persisted/wire payload omits soundSource (pre-0.4.0 bundle or on-disk file). */
+export function isMissingSoundSourceWire(raw: unknown): boolean {
+  return isRecord(raw) && hasMissingSoundSource(raw);
+}
+
+/** True for raw older payloads and in-place migrated files that still carry unedited migrated defaults. */
 export function isLegacySettings(raw: unknown): boolean {
   if (!isRecord(raw)) return false;
   if (Array.isArray(raw.legacyFields) && raw.legacyFields.length > 0) return true;
-  return isWireLegacySettings(raw);
+  return isWireLegacySettings(raw) || hasMissingSoundSource(raw);
 }
 
 function inferMigratedFields(input: Record<string, unknown>): MigratedField[] {
@@ -116,6 +126,16 @@ function inferMigratedFields(input: Record<string, unknown>): MigratedField[] {
   return fields;
 }
 
+function appendMigratedField(fields: readonly unknown[], field: MigratedField): unknown[] {
+  if (fields.includes(field)) return [...fields];
+  const combined = new Set([...fields, field]);
+  const ordered: unknown[] = MIGRATED_FIELDS.filter((candidate) => combined.has(candidate));
+  for (const item of fields) {
+    if (!ordered.includes(item)) ordered.push(item);
+  }
+  return ordered;
+}
+
 function migrateLegacySettings(input: unknown): unknown {
   if (!isRecord(input)) return input;
   let next: Record<string, unknown> = input;
@@ -124,6 +144,7 @@ function migrateLegacySettings(input: unknown): unknown {
     isRecord(next.events) &&
     next.events.needsInput !== undefined &&
     (next.events.question === undefined || next.events.planReady === undefined);
+  const missingSoundSource = hasMissingSoundSource(input);
   if (migratedFloating) {
     next = { ...next, backgroundSurface: next.floatingEnabled ? "floating" : "in-app" };
   }
@@ -138,9 +159,11 @@ function migrateLegacySettings(input: unknown): unknown {
       },
     };
   }
-  if ((migratedFloating || migratedEvents) && next.legacyFields === undefined) {
+  if ((migratedFloating || migratedEvents || missingSoundSource) && next.legacyFields === undefined) {
     const inferred = inferMigratedFields(input);
     if (inferred.length > 0) next = { ...next, legacyFields: inferred };
+  } else if (missingSoundSource && Array.isArray(next.legacyFields) && !next.legacyFields.includes("soundSource")) {
+    next = { ...next, legacyFields: appendMigratedField(next.legacyFields, "soundSource") };
   }
   return next;
 }
@@ -298,7 +321,9 @@ function stripLegacyRules(rules: Record<string, AlertRule>): Record<string, Aler
 
 function legacyFieldSet(values: AlertSettings, raw?: unknown): Set<MigratedField> {
   if (values.legacyFields !== undefined) return new Set(values.legacyFields);
-  if (raw !== undefined && isRecord(raw) && isWireLegacySettings(raw)) return new Set(inferMigratedFields(raw));
+  if (raw !== undefined && isRecord(raw) && (isWireLegacySettings(raw) || hasMissingSoundSource(raw))) {
+    return new Set(inferMigratedFields(raw));
+  }
   return new Set();
 }
 

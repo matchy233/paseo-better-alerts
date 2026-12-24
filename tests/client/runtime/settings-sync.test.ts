@@ -53,7 +53,7 @@ function memoryStore(options: MemoryStoreOptions = {}) {
 }
 
 const settingsWith = (patch: Partial<AlertSettings> = {}): AlertSettings =>
-  AlertSettingsSchema.parse(patch);
+  AlertSettingsSchema.parse({ ...AlertSettingsSchema.parse({}), ...patch });
 
 describe("toggleMuted", () => {
   it("toggles muted with monotonic updatedAt even when clock lags or store omits updatedAt", async () => {
@@ -782,5 +782,139 @@ describe("reconcileSettings", () => {
       expect(values?.legacyEditedRuleSounds).toBeUndefined();
     }
     expect(await reconcileSettings([hostA.store, hostB.store, hostC.store])).toBe(false);
+  });
+
+  it("preserves explicit soundSource across both full and partially migrated pre-0.4.0 snapshots and unmodified pre-0.4.0 peers", async () => {
+    const pre040Events = {
+      needsInput: { enabled: true, soundPath: "" },
+      question: { enabled: true, soundPath: "" },
+      planReady: { enabled: true, soundPath: "" },
+      error: { enabled: true, soundPath: "" },
+      completion: { enabled: false, soundPath: "" },
+      terminalNeedsInput: { enabled: true, soundPath: "" },
+      terminalFinished: { enabled: false, soundPath: "" },
+    };
+
+    const makeInPlaceStore = (initial: Record<string, unknown>) => {
+      let raw: Record<string, unknown> = initial;
+      let rev = `rev:${JSON.stringify(raw)}`;
+      return {
+        store: createRpcSettingsStore({
+          async read() {
+            return { status: "ready", revision: rev, values: AlertSettingsSchema.parse(raw) };
+          },
+          async write(input) {
+            if (input.revision !== rev) return { status: "conflict" };
+            raw = AlertSettingsSchema.parse(input.values);
+            rev = `rev:${JSON.stringify(raw)}`;
+            return { status: "saved" };
+          },
+        }),
+        current: () => AlertSettingsSchema.parse(raw),
+      };
+    };
+
+    // Case 1: full pre-0.4.0 snapshot upgrades in place, toggles mute offline, then reconciles with a 0.4.0 peer.
+    const fullPre040 = makeInPlaceStore({
+      mode: "visual-and-sound",
+      muted: false,
+      backgroundSurface: "system",
+      floatingCorner: "top-right",
+      idleTimeoutMinutes: 5,
+      updatedAt: 500,
+      events: pre040Events,
+    });
+    expect(await toggleMuted(fullPre040.store, () => 2000)).toBe(true);
+    expect(fullPre040.current().legacyFields).toEqual(["soundSource"]);
+
+    const peer040 = memoryStore({
+      revision: "r-040",
+      values: settingsWith({
+        muted: false,
+        backgroundSurface: "floating",
+        floatingCorner: "system",
+        idleTimeoutMinutes: 10,
+        soundSource: "notification-sounds",
+        updatedAt: 1000,
+      }),
+    });
+
+    expect(await reconcileSettings([fullPre040.store, peer040.store])).toBe(true);
+    for (const values of [fullPre040.current(), peer040.snapshot().values]) {
+      expect(values).toMatchObject({
+        muted: true,
+        backgroundSurface: "system",
+        floatingCorner: "top-right",
+        idleTimeoutMinutes: 5,
+        soundSource: "notification-sounds",
+        updatedAt: 2000,
+      });
+      expect(values?.legacyFields).toBeUndefined();
+    }
+    expect(await reconcileSettings([fullPre040.store, peer040.store])).toBe(false);
+
+    // Case 2: partially migrated pre-0.4.0 snapshot (existing legacyFields without soundSource) upgrades and toggles mute.
+    const partialPre040 = makeInPlaceStore({
+      mode: "visual-and-sound",
+      muted: true,
+      backgroundSurface: "floating",
+      floatingCorner: "bottom-right",
+      idleTimeoutMinutes: 0,
+      legacyFields: ["idle", "question", "planReady"],
+      updatedAt: 1500,
+      events: pre040Events,
+    });
+    expect(await toggleMuted(partialPre040.store, () => 2500)).toBe(false);
+    expect(partialPre040.current().legacyFields).toEqual(["idle", "soundSource", "question", "planReady"]);
+
+    expect(await reconcileSettings([partialPre040.store, peer040.store])).toBe(true);
+    for (const values of [partialPre040.current(), peer040.snapshot().values]) {
+      expect(values).toMatchObject({
+        muted: false,
+        idleTimeoutMinutes: 5,
+        soundSource: "notification-sounds",
+        updatedAt: 2500,
+      });
+      expect(values?.legacyFields).toBeUndefined();
+    }
+
+    // Case 3: an unmodified pre-0.4.0 peer bundle calling write() directly on a 0.4.0 store cannot erase soundSource.
+    let raw040 = settingsWith({ muted: false, soundSource: "notification-sounds", updatedAt: 3000 });
+    let rev040 = `rev:${JSON.stringify(raw040)}`;
+    const rpc040 = createRpcSettingsStore({
+      async read() {
+        return { status: "ready", revision: rev040, values: structuredClone(raw040) };
+      },
+      async write(input) {
+        if (input.revision !== rev040) return { status: "conflict" };
+        raw040 = AlertSettingsSchema.parse(input.values);
+        rev040 = `rev:${JSON.stringify(raw040)}`;
+        return { status: "saved" };
+      },
+    });
+    const unmodifiedPre040Payload = {
+      mode: "visual-and-sound",
+      muted: true,
+      backgroundSurface: "floating",
+      floatingCorner: "system",
+      fontFamily: "",
+      autoDismissSeconds: 6,
+      maxStackedCards: 4,
+      suppressWhenAgentFocused: true,
+      includeSubagents: true,
+      idleTimeoutMinutes: 0,
+      providerRules: {},
+      projectRules: {},
+      updatedAt: 3000,
+      events: pre040Events,
+    };
+    // Equal-timestamp write from pre-0.4.0 peer is rejected.
+    expect(await rpc040.write(rev040, unmodifiedPre040Payload as unknown as AlertSettings)).toBe(false);
+    expect(raw040.soundSource).toBe("notification-sounds");
+    // Newer mute edit from pre-0.4.0 peer merges and retains soundSource.
+    expect(
+      await rpc040.write(rev040, { ...unmodifiedPre040Payload, updatedAt: 3500 } as unknown as AlertSettings),
+    ).toBe(true);
+    expect(raw040).toMatchObject({ muted: true, soundSource: "notification-sounds", updatedAt: 3500 });
   });
 });
