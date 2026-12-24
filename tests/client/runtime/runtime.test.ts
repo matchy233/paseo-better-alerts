@@ -72,8 +72,11 @@ function fixture(agentSnapshot: {
     return runtime;
   }
   let turn = 0;
-  function alert() {
-    observer?.update({ type: ATTENTION_EVENT, payload: { agentId: "agent", reason: "permission", timestamp: String(++turn) } });
+  function alert(overrides?: { timestamp?: string }) {
+    observer?.update({
+      type: ATTENTION_EVENT,
+      payload: { agentId: "agent", reason: "permission", timestamp: overrides?.timestamp ?? String(++turn) },
+    });
     return vi.advanceTimersByTimeAsync(0);
   }
   function terminalAlert(reason: "needs_input" | "finished") {
@@ -210,8 +213,22 @@ it("refreshes OS system idle time and passes configured idleTimeoutMs to electio
     clientId: withIdle.clientId,
     hostId: host.hostId,
     idleTimeoutMs: 180_000,
-    eventKey: expect.stringContaining(":agent:"),
+    eventKey: expect.stringContaining('"agent"'),
   }));
+});
+
+it("produces identical eventKeys across windows even when per-socket agent timestamps differ", async () => {
+  const { deps: depsA, start: startA, alert: alertA } = fixture();
+  const { deps: depsB, start: startB, alert: alertB } = fixture();
+  startA();
+  startB();
+
+  await alertA({ timestamp: "2026-04-12T00:00:01.001Z" });
+  await alertB({ timestamp: "2026-04-12T00:00:01.002Z" });
+
+  expect(depsA.electAlert).toHaveBeenCalledOnce();
+  expect(depsB.electAlert).toHaveBeenCalledOnce();
+  expect(depsA.electAlert.mock.calls[0][0].eventKey).toBe(depsB.electAlert.mock.calls[0][0].eventKey);
 });
 
 it("reports elapsed idleMs on trailing use flushes instead of fabricating fresh activity", async () => {

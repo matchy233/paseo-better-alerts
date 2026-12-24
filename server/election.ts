@@ -5,13 +5,15 @@ interface Entry {
   joined: number;
   attachedAtMs: number;
   usedSeq: number;
+  usedAtMs: number | null;
   activeAtMs: number | null;
   hostIds: Set<HostId>;
   attachments: number;
 }
 
 export const DETACHED_LIMIT = 64;
-export const EVENT_CLAIM_TTL_MS = 5000;
+export const EVENT_CLAIM_TTL_MS = 2000;
+export const ACTIVE_WINDOW_MS = 15_000;
 const EVENT_CLAIM_LIMIT = 256;
 const IDLE_JITTER_MS = 1000;
 
@@ -21,22 +23,56 @@ export interface Election {
   elect(input: ElectAlertInput): boolean;
 }
 
-function pickWinner(clients: ReadonlyMap<ClientId, Entry>, hostId: HostId): [ClientId, Entry] | undefined {
+function isWithinIdleTimeout(entry: Entry, currentNow: number, idleTimeoutMs: number): boolean {
+  if (idleTimeoutMs <= 0) return true;
+  const lastActiveAt = entry.activeAtMs ?? entry.attachedAtMs;
+  return currentNow - lastActiveAt < idleTimeoutMs;
+}
+
+function isActiveNow(entry: Entry, currentNow: number): boolean {
+  return entry.activeAtMs !== null && currentNow - entry.activeAtMs < ACTIVE_WINDOW_MS;
+}
+
+function pickWinner(
+  clients: ReadonlyMap<ClientId, Entry>,
+  hostId: HostId,
+  currentNow: number,
+  idleTimeoutMs: number,
+): [ClientId, Entry] | undefined {
   let winner: [ClientId, Entry] | undefined;
   for (const candidate of clients) {
     const entry = candidate[1];
-    if (entry.attachments > 0 && entry.hostIds.has(hostId) && (!winner || outranks(entry, winner[1]))) winner = candidate;
+    if (
+      entry.attachments > 0 &&
+      entry.hostIds.has(hostId) &&
+      isWithinIdleTimeout(entry, currentNow, idleTimeoutMs) &&
+      (!winner || outranks(entry, winner[1], currentNow))
+    ) {
+      winner = candidate;
+    }
   }
   return winner;
 }
 
-function outranks(entry: Entry, best: Entry): boolean {
-  if (entry.activeAtMs !== best.activeAtMs) {
-    if (entry.activeAtMs === null) return false;
-    if (best.activeAtMs === null) return true;
-    return entry.activeAtMs > best.activeAtMs;
-  }
+function compareNullableDesc(left: number | null, right: number | null): number {
+  if (left === right) return 0;
+  if (left === null) return -1;
+  if (right === null) return 1;
+  return left > right ? 1 : -1;
+}
+
+// Strict total order: currently active machine > most recently used window > recent idle activity > join order.
+function outranks(entry: Entry, best: Entry, currentNow: number): boolean {
+  const entryActive = isActiveNow(entry, currentNow);
+  const bestActive = isActiveNow(best, currentNow);
+  if (entryActive !== bestActive) return entryActive;
+  const usedAtDiff = compareNullableDesc(entry.usedAtMs, best.usedAtMs);
+  if (usedAtDiff !== 0) return usedAtDiff > 0;
   if (entry.usedSeq !== best.usedSeq) return entry.usedSeq > best.usedSeq;
+  if (!entryActive) {
+    const activeAtDiff = compareNullableDesc(entry.activeAtMs, best.activeAtMs);
+    if (activeAtDiff !== 0) return activeAtDiff > 0;
+  }
   return entry.joined < best.joined;
 }
 
@@ -66,6 +102,12 @@ function pruneExpiredClaims(claims: Map<string, EventClaim>, currentNow: number)
   }
 }
 
+function clearClaimsFor(claims: Map<string, EventClaim>, clientId: ClientId): void {
+  for (const [key, claim] of claims) {
+    if (claim.clientId === clientId) claims.delete(key);
+  }
+}
+
 export function createElection(now: () => number = Date.now): Election {
   // Detached entries stay so a window that reconnects keeps its rank.
   const clients = new Map<ClientId, Entry>();
@@ -76,14 +118,25 @@ export function createElection(now: () => number = Date.now): Election {
       if (signal.aborted) return;
       let entry = clients.get(clientId);
       if (!entry) {
-        entry = { joined: ++counter, attachedAtMs: now(), usedSeq: 0, activeAtMs: null, hostIds: new Set(), attachments: 0 };
+        entry = {
+          joined: ++counter,
+          attachedAtMs: now(),
+          usedSeq: 0,
+          usedAtMs: null,
+          activeAtMs: null,
+          hostIds: new Set(),
+          attachments: 0,
+        };
         clients.set(clientId, entry);
       }
       const attached = entry;
       attached.attachments++;
       signal.addEventListener("abort", () => {
         attached.attachments--;
-        if (attached.attachments === 0) forgetOldestDetached(clients);
+        if (attached.attachments === 0) {
+          clearClaimsFor(claimedEvents, clientId);
+          forgetOldestDetached(clients);
+        }
       }, { once: true });
     },
     report({ clientId, used, idleMs, hostIds }) {
@@ -95,6 +148,9 @@ export function createElection(now: () => number = Date.now): Election {
         const nextActiveAt = currentNow - (idleMs ?? 0);
         if (entry.activeAtMs === null || nextActiveAt >= entry.activeAtMs) {
           entry.activeAtMs = nextActiveAt;
+        }
+        if (entry.usedAtMs === null || nextActiveAt >= entry.usedAtMs) {
+          entry.usedAtMs = nextActiveAt;
           entry.usedSeq = ++counter;
         }
         return;
@@ -112,19 +168,32 @@ export function createElection(now: () => number = Date.now): Election {
       if (eventKey) {
         pruneExpiredClaims(claimedEvents, currentNow);
         const existing = claimedEvents.get(eventKey);
-        if (existing) return existing.clientId === clientId;
+        if (existing) {
+          const owner = clients.get(existing.clientId);
+          if (owner && owner.attachments > 0 && isWithinIdleTimeout(owner, currentNow, idleTimeoutMs)) {
+            if (existing.clientId !== clientId) return false;
+            existing.expiresAt = currentNow + EVENT_CLAIM_TTL_MS;
+            return true;
+          }
+          claimedEvents.delete(eventKey);
+        }
       }
-      const winner = pickWinner(clients, hostId);
-      if (!winner) {
-        if (eventKey) claimedEvents.set(eventKey, { clientId, expiresAt: currentNow + EVENT_CLAIM_TTL_MS });
+      let hasListeningClient = false;
+      for (const entry of clients.values()) {
+        if (entry.attachments > 0 && entry.hostIds.has(hostId)) {
+          hasListeningClient = true;
+          break;
+        }
+      }
+      if (!hasListeningClient) {
+        if (eventKey && clients.get(clientId)?.attachments) {
+          claimedEvents.set(eventKey, { clientId, expiresAt: currentNow + EVENT_CLAIM_TTL_MS });
+        }
         return true;
       }
-      const [winnerId, winnerEntry] = winner;
-      if (winnerId !== clientId) return false;
-      if (idleTimeoutMs > 0) {
-        const lastActiveAt = winnerEntry.activeAtMs ?? winnerEntry.attachedAtMs;
-        if (currentNow - lastActiveAt >= idleTimeoutMs) return false;
-      }
+      const winner = pickWinner(clients, hostId, currentNow, idleTimeoutMs);
+      if (!winner) return false;
+      if (winner[0] !== clientId) return false;
       if (eventKey) claimedEvents.set(eventKey, { clientId, expiresAt: currentNow + EVENT_CLAIM_TTL_MS });
       return true;
     },

@@ -62,11 +62,12 @@ export function signalWorkspaceId(signal: AlertSignal, agentWorkspaceId: Workspa
 
 export function signalEventKey(hostId: HostId, signal: AlertSignal): string {
   if (signal.source === "terminal") {
-    const { terminalId, reason, title, body } = signal.event;
-    return [hostId, "terminal", terminalId, reason, title, body].join(":");
+    const { terminalId, reason, cwd, title, body } = signal.event;
+    return JSON.stringify([hostId, "terminal", terminalId, reason, cwd, title, body]);
   }
-  const { agentId, reason, timestamp } = signal.event;
-  return [hostId, "agent", agentId, reason, timestamp].join(":");
+  // Omit event.timestamp: Paseo generates it per-socket inside broadcastAgentAttention.
+  const { agentId, reason, notification } = signal.event;
+  return JSON.stringify([hostId, "agent", agentId, reason, notification?.title ?? "", notification?.body ?? ""]);
 }
 
 export const KIND_BY_REASON: Record<AttentionEvent["reason"], AlertKind> = {
