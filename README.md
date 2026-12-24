@@ -120,6 +120,18 @@ If a floating card or system notification is unavailable, the card appears in Pa
 
 Open **Alerts** in the sidebar or **Settings > Plugins > Better alerts**. All windows share settings from the [plugin host](#how-election-works).
 
+<details>
+<summary>Screenshot of the General tab with default settings</summary>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/settings-dark.png">
+    <img src="assets/settings-light.png" width="770" alt="General tab with the idle timeout off, floating cards in the system default corner, and buttons to test in-app, floating, and system alerts">
+  </picture>
+</p>
+
+</details>
+
 | Setting | Choices | Default |
 | --- | --- | --- |
 | **Alert style** | Visual + sound, Visual only, Sound only, Off | Visual + sound |
@@ -148,6 +160,18 @@ The Command Center also offers **Test floating alert** and **Toggle mute alerts*
 On **Providers** and **Projects**, set **Use defaults**, **Custom sounds**, **Cards only, no sound**, or **No alerts**. Under **Sound only**, **Cards only, no sound** sends no alert.
 
 Better alerts checks the project rule first, then the provider rule, then the event sound. Provider rules cover agents. Project rules also cover terminals across all workspaces and worktrees. Rules never enable a disabled event.
+
+<details>
+<summary>Screenshot of the Projects tab with three example rules</summary>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/project-rules-dark.png">
+    <img src="assets/project-rules-light.png" width="770" alt="alpha-app uses different sounds for questions and plans, beta-lib shows silent cards, and docs-site has alerts turned off">
+  </picture>
+</p>
+
+</details>
 
 <a id="more-than-one-host"></a>
 
