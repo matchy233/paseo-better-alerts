@@ -89,6 +89,8 @@ function forgetOldestDetached(clients: Map<ClientId, Entry>): void {
 
 interface EventClaim {
   winnerId: ClientId;
+  /** True once winnerId has already been elected for this occurrence; later timeout expiry must not let another peer re-alert. */
+  winnerAlerted: boolean;
   hostId: HostId;
   expiresAt: number;
   /** Attached peers listening on hostId when this occurrence was first seen that have not yet called elect(). */
@@ -225,16 +227,18 @@ export function createElection(now: () => number = Date.now): Election {
               owner !== undefined &&
               owner.attachments > 0 &&
               (!hasListeningClient || owner.hostIds.has(hostId)) &&
-              isWithinIdleTimeout(owner, currentNow, idleTimeoutMs);
+              (existing.winnerAlerted || isWithinIdleTimeout(owner, currentNow, idleTimeoutMs));
             if (!valid) {
               queue.splice(i, 1);
               continue;
             }
             if (existing.pending.has(clientId)) {
               existing.pending.delete(clientId);
+              const won = existing.winnerId === clientId;
+              if (won) existing.winnerAlerted = true;
               if (existing.pending.size === 0) queue.splice(i, 1);
               if (queue.length === 0) claimedEvents.delete(eventKey);
-              return existing.winnerId === clientId;
+              return won;
             }
             i += 1;
           }
@@ -244,6 +248,7 @@ export function createElection(now: () => number = Date.now): Election {
       if (!hasListeningClient) return true;
       const winner = pickWinner(clients, hostId, currentNow, idleTimeoutMs);
       if (!winner) return false;
+      const won = winner[0] === clientId;
       if (eventKey) {
         const pending = new Set<ClientId>();
         for (const [peerId, entry] of clients) {
@@ -254,13 +259,14 @@ export function createElection(now: () => number = Date.now): Election {
         if (pending.size > 0) {
           pushClaim(claimedEvents, eventKey, {
             winnerId: winner[0],
+            winnerAlerted: won,
             hostId,
             expiresAt: currentNow + EVENT_CLAIM_TTL_MS,
             pending,
           });
         }
       }
-      return winner[0] === clientId;
+      return won;
     },
   };
 }

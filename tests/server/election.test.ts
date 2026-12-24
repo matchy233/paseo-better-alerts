@@ -283,4 +283,24 @@ describe("election", () => {
     expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "use-key" })).toBe(true);
     expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "use-key" })).toBe(false);
   });
+
+  it("keeps an already-alerted claim valid when the winner crosses idleTimeoutMs before peers call elect", () => {
+    let clock = 1_000_000;
+    const { election, attach, report } = setup(() => clock);
+    attach("winA");
+    attach("winB");
+
+    report("winA", true, ["h"], 0);
+    clock += 179_900;
+    report("winB", false, ["h"], 60_000);
+
+    // At 179.9s idle, explicitly used winA still wins Event 1; 200ms later winA crosses 180s while winB remains eligible.
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "idle-edge", idleTimeoutMs: 180_000 })).toBe(true);
+    clock += 200;
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "idle-edge", idleTimeoutMs: 180_000 })).toBe(false);
+
+    // Next distinct occurrence elects eligible winB cleanly while winA is idle-timed-out.
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "idle-edge", idleTimeoutMs: 180_000 })).toBe(true);
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "idle-edge", idleTimeoutMs: 180_000 })).toBe(false);
+  });
 });
