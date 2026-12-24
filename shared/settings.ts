@@ -127,6 +127,7 @@ const RawAlertSettingsSchema = z.object({
   projectRules: z.record(z.string(), AlertRuleSchema).default({}),
   updatedAt: z.number().int().nonnegative().default(0),
   legacyFields: z.array(MigratedFieldSchema).optional(),
+  legacyEditedRuleSounds: z.array(z.string()).optional(),
   events: z
     .object({
       needsInput: eventSettings(true),
@@ -142,7 +143,7 @@ const RawAlertSettingsSchema = z.object({
 
 export const AlertSettingsSchema = z.preprocess(migrateLegacySettings, RawAlertSettingsSchema);
 export type AlertSettings = z.infer<typeof AlertSettingsSchema>;
-export type AlertSettingsPatch = Partial<Omit<AlertSettings, "updatedAt" | "legacyFields">>;
+export type AlertSettingsPatch = Partial<Omit<AlertSettings, "updatedAt" | "legacyFields" | "legacyEditedRuleSounds">>;
 
 function editedMigratedFields(base: AlertSettings, patch: AlertSettingsPatch): Set<MigratedField> {
   const edited = new Set<MigratedField>();
@@ -166,17 +167,73 @@ function editedMigratedFields(base: AlertSettings, patch: AlertSettingsPatch): S
   return edited;
 }
 
+type SplitRuleKind = "question" | "planReady";
+type RulesScope = "providerRules" | "projectRules";
+const SPLIT_RULE_FIELD: Record<SplitRuleKind, MigratedField> = {
+  question: "ruleQuestion",
+  planReady: "rulePlanReady",
+};
+
+function ruleSoundSlot(scope: RulesScope, id: string, kind: SplitRuleKind): string {
+  return `${scope}:${id}:${kind}`;
+}
+
+function collectEditedRuleSlots(
+  scope: RulesScope,
+  previous: Record<string, AlertRule>,
+  next: Record<string, AlertRule>,
+  trackedKinds: readonly SplitRuleKind[],
+  out: Set<string>,
+): void {
+  const ids = new Set([...Object.keys(previous), ...Object.keys(next)]);
+  for (const id of ids) {
+    for (const kind of trackedKinds) {
+      if ((previous[id]?.soundPaths[kind] ?? "") !== (next[id]?.soundPaths[kind] ?? "")) {
+        out.add(ruleSoundSlot(scope, id, kind));
+      }
+    }
+  }
+}
+
+function filterEditedRuleSlots(slots: Iterable<string>, remainingFields: readonly MigratedField[]): string[] {
+  const keepQuestion = remainingFields.includes("ruleQuestion");
+  const keepPlanReady = remainingFields.includes("rulePlanReady");
+  if (!keepQuestion && !keepPlanReady) return [];
+  const filtered = new Set<string>();
+  for (const slot of slots) {
+    if ((keepQuestion && slot.endsWith(":question")) || (keepPlanReady && slot.endsWith(":planReady"))) {
+      filtered.add(slot);
+    }
+  }
+  return [...filtered].sort();
+}
+
 export function stampSettings(
   base: AlertSettings,
   patch: AlertSettingsPatch,
   now = Date.now(),
 ): AlertSettings {
-  const { legacyFields, ...rest } = base;
+  const { legacyFields, legacyEditedRuleSounds, ...rest } = base;
   const edited = legacyFields?.length ? editedMigratedFields(base, patch) : null;
-  const remaining = legacyFields?.filter((field) => !edited?.has(field));
+  const remaining = legacyFields?.filter((field) => !edited?.has(field)) ?? [];
+  const trackedKinds: SplitRuleKind[] = [
+    ...(remaining.includes("ruleQuestion") ? (["question"] as const) : []),
+    ...(remaining.includes("rulePlanReady") ? (["planReady"] as const) : []),
+  ];
+  const editedSlots = new Set(legacyEditedRuleSounds ?? []);
+  if (trackedKinds.length > 0) {
+    if (patch.providerRules) {
+      collectEditedRuleSlots("providerRules", base.providerRules, patch.providerRules, trackedKinds, editedSlots);
+    }
+    if (patch.projectRules) {
+      collectEditedRuleSlots("projectRules", base.projectRules, patch.projectRules, trackedKinds, editedSlots);
+    }
+  }
+  const nextEditedRuleSounds = filterEditedRuleSlots(editedSlots, remaining);
   return {
     ...rest,
-    ...(remaining && remaining.length > 0 ? { legacyFields: remaining } : {}),
+    ...(remaining.length > 0 ? { legacyFields: remaining } : {}),
+    ...(nextEditedRuleSounds.length > 0 ? { legacyEditedRuleSounds: nextEditedRuleSounds } : {}),
     ...patch,
     updatedAt: Math.max(Math.floor(now), base.updatedAt + 1),
   };
@@ -204,12 +261,6 @@ function stripLegacyRules(rules: Record<string, AlertRule>): Record<string, Aler
   );
 }
 
-type SplitRuleKind = "question" | "planReady";
-const SPLIT_RULE_FIELD: Record<SplitRuleKind, MigratedField> = {
-  question: "ruleQuestion",
-  planReady: "rulePlanReady",
-};
-
 function legacyFieldSet(values: AlertSettings, raw?: unknown): Set<MigratedField> {
   if (values.legacyFields !== undefined) return new Set(values.legacyFields);
   if (raw !== undefined && isWireLegacySettings(raw)) return new Set(MIGRATED_FIELDS);
@@ -219,23 +270,35 @@ function legacyFieldSet(values: AlertSettings, raw?: unknown): Set<MigratedField
 function mergeLegacyRules(
   bases: readonly AlertSettings[],
   incoming: Record<string, AlertRule>,
-  rulesKey: "providerRules" | "projectRules",
+  rulesKey: RulesScope,
   inheritKinds: readonly SplitRuleKind[],
+  incomingEditedSlots: ReadonlySet<string>,
+  resolvedEditedSlots: Set<string>,
 ): Record<string, AlertRule> {
   if (inheritKinds.length === 0) return incoming;
   return Object.fromEntries(
     Object.entries(incoming).map(([id, rule]) => {
       const mergedSounds = { ...rule.soundPaths };
       for (const kind of inheritKinds) {
-        if (mergedSounds[kind]) continue;
+        const slot = ruleSoundSlot(rulesKey, id, kind);
+        if (incomingEditedSlots.has(slot)) {
+          resolvedEditedSlots.add(slot);
+          continue;
+        }
+        if (mergedSounds[kind]) {
+          resolvedEditedSlots.add(slot);
+          continue;
+        }
         const field = SPLIT_RULE_FIELD[kind];
         for (const base of bases) {
+          const baseOwnsField = !legacyFieldSet(base).has(field);
+          const baseEditedSlot = Boolean(base.legacyEditedRuleSounds?.includes(slot));
           const baseSound = base[rulesKey][id]?.soundPaths[kind];
-          if (baseSound) {
-            mergedSounds[kind] = baseSound;
+          if (baseOwnsField || baseEditedSlot || baseSound) {
+            if (baseSound) mergedSounds[kind] = baseSound;
+            if (baseEditedSlot || baseSound) resolvedEditedSlots.add(slot);
             break;
           }
-          if (!legacyFieldSet(base).has(field)) break;
         }
       }
       return [id, { ...rule, soundPaths: mergedSounds }];
@@ -257,6 +320,7 @@ export function toLegacySnapshotValues(
     backgroundSurface,
     idleTimeoutMinutes: _idle,
     legacyFields: _legacy,
+    legacyEditedRuleSounds: _editedSlots,
     floatingCorner,
     providerRules,
     projectRules,
@@ -279,7 +343,7 @@ export function toLegacyWireSettings(
   values: AlertSettings,
   fallbackCorner: ResolvedCorner = "bottom-right",
 ): AlertSettings & { floatingEnabled: boolean } {
-  const { legacyFields: _legacy, ...rest } = values;
+  const { legacyFields: _legacy, legacyEditedRuleSounds: _editedSlots, ...rest } = values;
   return {
     ...rest,
     floatingEnabled: values.backgroundSurface === "floating",
@@ -300,7 +364,8 @@ export function mergeLegacySettings(
   const parsed = AlertSettingsSchema.safeParse(incomingLegacy);
   if (!parsed.success) return null;
   const bases: readonly AlertSettings[] = Array.isArray(current) ? current : [current as AlertSettings];
-  const { legacyFields: _legacy, ...migrated } = parsed.data;
+  const wireLegacy = isWireLegacySettings(incomingLegacy);
+  const { legacyFields: _legacy, legacyEditedRuleSounds: incomingRuleSlots, ...migrated } = parsed.data;
   const inherit = legacyFieldSet(parsed.data, incomingLegacy);
   if (inherit.size === 0) return migrated;
 
@@ -322,14 +387,16 @@ export function mergeLegacySettings(
     return fromOwner(owner);
   };
 
-  const backgroundSurface = resolveField("surface", migrated.backgroundSurface, (owner) =>
-    (owner.backgroundSurface === "floating") === (migrated.backgroundSurface === "floating")
+  const backgroundSurface = resolveField("surface", migrated.backgroundSurface, (owner) => {
+    if (!wireLegacy) return owner.backgroundSurface;
+    return (owner.backgroundSurface === "floating") === (migrated.backgroundSurface === "floating")
       ? owner.backgroundSurface
-      : migrated.backgroundSurface,
-  );
-  const floatingCorner = resolveField("corner", migrated.floatingCorner, (owner) =>
-    owner.floatingCorner === "system" ? "system" : migrated.floatingCorner,
-  );
+      : migrated.backgroundSurface;
+  });
+  const floatingCorner = resolveField("corner", migrated.floatingCorner, (owner) => {
+    if (!wireLegacy) return owner.floatingCorner;
+    return owner.floatingCorner === "system" ? "system" : migrated.floatingCorner;
+  });
   const idleTimeoutMinutes = resolveField("idle", migrated.idleTimeoutMinutes, (owner) => owner.idleTimeoutMinutes);
   const question = resolveField("question", migrated.events.question, (owner) => owner.events.question);
   const planReady = resolveField("planReady", migrated.events.planReady, (owner) => owner.events.planReady);
@@ -342,14 +409,35 @@ export function mergeLegacySettings(
     if (!findOwner(field)) remaining.push(field);
   }
 
+  const incomingEditedSlots = new Set(incomingRuleSlots ?? []);
+  const resolvedEditedSlots = new Set(incomingRuleSlots ?? []);
+  const providerRules = mergeLegacyRules(
+    bases,
+    migrated.providerRules,
+    "providerRules",
+    inheritRuleKinds,
+    incomingEditedSlots,
+    resolvedEditedSlots,
+  );
+  const projectRules = mergeLegacyRules(
+    bases,
+    migrated.projectRules,
+    "projectRules",
+    inheritRuleKinds,
+    incomingEditedSlots,
+    resolvedEditedSlots,
+  );
+  const nextEditedRuleSounds = filterEditedRuleSlots(resolvedEditedSlots, remaining);
+
   return {
     ...migrated,
     ...(remaining.length > 0 ? { legacyFields: remaining } : {}),
+    ...(nextEditedRuleSounds.length > 0 ? { legacyEditedRuleSounds: nextEditedRuleSounds } : {}),
     backgroundSurface,
     floatingCorner,
     idleTimeoutMinutes,
-    providerRules: mergeLegacyRules(bases, migrated.providerRules, "providerRules", inheritRuleKinds),
-    projectRules: mergeLegacyRules(bases, migrated.projectRules, "projectRules", inheritRuleKinds),
+    providerRules,
+    projectRules,
     events: {
       ...migrated.events,
       question,

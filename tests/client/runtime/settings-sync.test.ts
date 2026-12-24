@@ -655,4 +655,130 @@ describe("reconcileSettings", () => {
     }
     expect(await reconcileSettings([hostA.store, hostB.store, hostC.store])).toBe(false);
   });
+
+  it("preserves explicit surface and corner choices across in-place upgraded mute edits and keeps cleared rule sounds cleared", async () => {
+    const legacyDisk = () => ({
+      mode: "visual-and-sound",
+      muted: false,
+      floatingEnabled: true,
+      floatingCorner: "bottom-right",
+      updatedAt: 500,
+      providerRules: {
+        claude: { name: "Claude", mode: "custom", soundPaths: { needsInput: "n.wav" } },
+        codex: { name: "Codex", mode: "custom", soundPaths: { needsInput: "c.wav" } },
+      },
+      events: {
+        needsInput: { enabled: true, soundPath: "" },
+        error: { enabled: true, soundPath: "" },
+        completion: { enabled: false, soundPath: "" },
+        terminalNeedsInput: { enabled: true, soundPath: "" },
+        terminalFinished: { enabled: false, soundPath: "" },
+      },
+    });
+    const makeInPlaceStore = (initial: Record<string, unknown>) => {
+      let raw: Record<string, unknown> = initial;
+      let rev = `rev:${JSON.stringify(raw)}`;
+      return {
+        store: createRpcSettingsStore({
+          async read() {
+            return { status: "ready", revision: rev, values: AlertSettingsSchema.parse(raw) };
+          },
+          async write(input) {
+            if (input.revision !== rev) return { status: "conflict" };
+            raw = AlertSettingsSchema.parse(input.values);
+            rev = `rev:${JSON.stringify(raw)}`;
+            return { status: "saved" };
+          },
+        }),
+        current: () => AlertSettingsSchema.parse(raw),
+      };
+    };
+
+    const hostA = makeInPlaceStore(legacyDisk());
+    const hostB = makeInPlaceStore(legacyDisk());
+
+    // Host A selects System notifications and Top right; Host B retains migrated floating + bottom-right and makes a newer mute edit.
+    const a1 = await hostA.store.read();
+    expect(
+      await hostA.store.write(
+        a1!.revision,
+        stampSettings(a1!.values!, { backgroundSurface: "system", floatingCorner: "top-right" }, 1500),
+      ),
+    ).toBe(true);
+    expect(await toggleMuted(hostB.store, () => 2000)).toBe(true);
+
+    expect(await reconcileSettings([hostA.store, hostB.store])).toBe(true);
+    for (const values of [hostA.current(), hostB.current()]) {
+      expect(values).toMatchObject({
+        muted: true,
+        backgroundSurface: "system",
+        floatingCorner: "top-right",
+        updatedAt: 2000,
+      });
+      expect(values.legacyFields).toEqual(["idle", "question", "planReady", "ruleQuestion", "rulePlanReady"]);
+    }
+
+    // Both partially migrated hosts synchronize a codex question sound override, then host A clears it back to event sound.
+    const a2 = await hostA.store.read();
+    expect(
+      await hostA.store.write(
+        a2!.revision,
+        stampSettings(
+          a2!.values!,
+          {
+            providerRules: {
+              ...a2!.values!.providerRules,
+              codex: { ...a2!.values!.providerRules.codex!, soundPaths: { needsInput: "c.wav", question: "codex-q.wav" } },
+            },
+          },
+          2500,
+        ),
+      ),
+    ).toBe(true);
+    expect(await reconcileSettings([hostA.store, hostB.store])).toBe(true);
+    expect(hostB.current().providerRules.codex?.soundPaths.question).toBe("codex-q.wav");
+
+    const a3 = await hostA.store.read();
+    expect(
+      await hostA.store.write(
+        a3!.revision,
+        stampSettings(
+          a3!.values!,
+          {
+            providerRules: {
+              ...a3!.values!.providerRules,
+              codex: { ...a3!.values!.providerRules.codex!, soundPaths: { needsInput: "c.wav" } },
+            },
+          },
+          3000,
+        ),
+      ),
+    ).toBe(true);
+    expect(await reconcileSettings([hostA.store, hostB.store])).toBe(true);
+    for (const values of [hostA.current(), hostB.current()]) {
+      expect(values.providerRules.codex?.soundPaths.question).toBeUndefined();
+      expect(values.legacyEditedRuleSounds).toEqual(["providerRules:codex:question"]);
+    }
+    expect(await reconcileSettings([hostA.store, hostB.store])).toBe(false);
+
+    // Reconnecting with a fully current host keeps codex cleared while still inheriting unrelated claude question sound.
+    const hostC = memoryStore({
+      revision: "r-c",
+      values: settingsWith({
+        updatedAt: 1000,
+        providerRules: {
+          claude: { name: "Claude", mode: "custom", soundPaths: { needsInput: "n.wav", question: "claude-q.wav" } },
+          codex: { name: "Codex", mode: "custom", soundPaths: { needsInput: "c.wav", question: "old-codex-q.wav" } },
+        },
+      }),
+    });
+    expect(await reconcileSettings([hostA.store, hostB.store, hostC.store])).toBe(true);
+    for (const values of [hostA.current(), hostB.current(), hostC.snapshot().values]) {
+      expect(values?.providerRules.codex?.soundPaths.question).toBeUndefined();
+      expect(values?.providerRules.claude?.soundPaths.question).toBe("claude-q.wav");
+      expect(values?.legacyFields).toBeUndefined();
+      expect(values?.legacyEditedRuleSounds).toBeUndefined();
+    }
+    expect(await reconcileSettings([hostA.store, hostB.store, hostC.store])).toBe(false);
+  });
 });
