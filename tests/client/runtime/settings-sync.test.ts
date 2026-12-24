@@ -305,14 +305,14 @@ describe("reconcileSettings", () => {
     expect(newRaw.events.question).toEqual({ enabled: false, soundPath: "q.wav" });
     expect(newRaw.providerRules.claude.soundPaths).toEqual({ needsInput: "n.wav", question: "q.wav" });
 
-    // An unmodified 0.3.2 follower reading the upgraded peer's v3 compat store gets 0.3.2-valid values and can bootstrap cleanly.
-    const compatView = createLegacyCompatStore(upgradedStore, () => "top-right");
+    // An unmodified 0.3.2 follower reading the upgraded peer's v3 compat store gets 0.3.2-valid, platform-independent values.
+    const compatView = createLegacyCompatStore(upgradedStore);
     const exposedToOldFollower = await compatView.read();
     expect(exposedToOldFollower?.values).toBeTruthy();
     const parsedByOldFollower = LegacySettingsSchema.safeParse(exposedToOldFollower?.values);
     expect(parsedByOldFollower.success).toBe(true);
     if (parsedByOldFollower.success) {
-      expect(parsedByOldFollower.data.floatingCorner).toBe("top-right");
+      expect(parsedByOldFollower.data.floatingCorner).toBe("bottom-right");
       expect(parsedByOldFollower.data.floatingEnabled).toBe(false);
       expect(parsedByOldFollower.data.providerRules.claude.soundPaths).toEqual({ needsInput: "n.wav" });
     }
@@ -409,6 +409,32 @@ describe("reconcileSettings", () => {
     );
     expect(await staleRpcStore.write(staleRev, structuredClone(legacyRaw) as unknown as AlertSettings)).toBe(true);
     expect(staleRaw).toMatchObject({
+      muted: true,
+      updatedAt: 2000,
+      backgroundSurface: "system",
+      idleTimeoutMinutes: 10,
+      events: expect.objectContaining({ question: { enabled: false, soundPath: "q.wav" } }),
+    });
+
+    // Direct legacy writes to a missing upgraded RPC store also merge against resolveMergeBase instead of wiping upgraded fields.
+    let missingRaw: AlertSettings | null = null;
+    let missingRev: string = MISSING_REVISION;
+    const missingRpcStore = createRpcSettingsStore(
+      {
+        async read() {
+          return { status: "ready", revision: missingRev, values: missingRaw ? structuredClone(missingRaw) : {} };
+        },
+        async write(input) {
+          if (input.revision !== missingRev) return { status: "conflict" };
+          missingRaw = AlertSettingsSchema.parse(input.values);
+          missingRev = `rev:${JSON.stringify(missingRaw)}`;
+          return { status: "saved" };
+        },
+      },
+      { resolveMergeBase: async () => newerFollower.snapshot().values },
+    );
+    expect(await missingRpcStore.write(MISSING_REVISION, structuredClone(legacyRaw) as unknown as AlertSettings)).toBe(true);
+    expect(missingRaw).toMatchObject({
       muted: true,
       updatedAt: 2000,
       backgroundSurface: "system",

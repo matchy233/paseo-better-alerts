@@ -12,7 +12,7 @@ import type { AlertsRuntime } from "./runtime/runtime";
 import {
   createLegacyCompatStore, createRpcSettingsStore, effectiveSettings, type SettingsStore,
 } from "./runtime/settings-sync";
-import { JUMP_SCREEN_ID, resolveCorner, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
+import { JUMP_SCREEN_ID, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
 import type { MountedWindow } from "./mounted-window";
 import {
@@ -50,7 +50,8 @@ export function createSelfPeer(
     setHosts: (hosts) => current()?.setHosts(hosts),
     composers: (selector) => client.composers(selector),
     showFloating: async (request) => current()?.showFloatingHere(request) ?? "helper-failed",
-    settings: createLegacyCompatStore(currentSettings, () => resolveCorner("system", osPlatform())),
+    // Platform-independent fallback corner prevents macOS and Windows windows from ping-ponging a 0.3.2 host.
+    settings: createLegacyCompatStore(currentSettings),
     currentSettings,
     openSettings: () => client.openSettings(SETTINGS_SCREEN_ID),
   };

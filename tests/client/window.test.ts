@@ -412,6 +412,73 @@ describe("window settings reconciliation", () => {
     expect(afterStop.snapshot().revision).toBe(MISSING_REVISION);
   });
 
+  it("merges upgraded peer settings when restoring a missing store alongside a newer 0.3.2 peer", async () => {
+    const shared = alertsWindow({});
+    const upgradedSettings = AlertSettingsSchema.parse({
+      muted: false,
+      backgroundSurface: "system",
+      floatingCorner: "system",
+      idleTimeoutMinutes: 10,
+      updatedAt: 1000,
+      events: {
+        ...AlertSettingsSchema.parse({}).events,
+        question: { enabled: false, soundPath: "q.wav" },
+        planReady: { enabled: false, soundPath: "p.wav" },
+      },
+    });
+    const legacyRaw = {
+      mode: "visual-and-sound",
+      muted: true,
+      floatingEnabled: false,
+      floatingCorner: "bottom-right",
+      updatedAt: 2000,
+      events: {
+        needsInput: { enabled: true, soundPath: "" },
+        error: { enabled: true, soundPath: "" },
+        completion: { enabled: false, soundPath: "" },
+        terminalNeedsInput: { enabled: true, soundPath: "" },
+        terminalFinished: { enabled: false, soundPath: "" },
+      },
+    };
+    const legacyPeer = createPeer({
+      rank: "b002",
+      revision: "r-old",
+      values: legacyRaw as unknown as AlertSettings,
+    });
+    const upgradedPeer = createPeer({ rank: "c003", revision: "r-up", values: upgradedSettings });
+    const missingLeader = createPeer({ rank: null, revision: MISSING_REVISION });
+    shared.registry.join(legacyPeer.peer);
+    shared.registry.join(upgradedPeer.peer);
+    shared.registry.join(missingLeader.peer);
+
+    expect(await bootstrapBeforeAttach(shared, missingLeader.peer, "a001")).toBe(true);
+    expect(missingLeader.snapshot().values).toMatchObject({
+      muted: true,
+      updatedAt: 2000,
+      backgroundSurface: "system",
+      floatingCorner: "system",
+      idleTimeoutMinutes: 10,
+      events: expect.objectContaining({
+        question: { enabled: false, soundPath: "q.wav" },
+        planReady: { enabled: false, soundPath: "p.wav" },
+      }),
+    });
+
+    // Subsequent leader reconciliation preserves upgraded fields on both upgraded peers.
+    missingLeader.setRank("a001");
+    expect(await syncWindowSettings(shared, missingLeader.peer)).toBe(true);
+    expect(upgradedPeer.snapshot().values).toMatchObject({
+      muted: true,
+      updatedAt: 2000,
+      backgroundSurface: "system",
+      idleTimeoutMinutes: 10,
+      events: expect.objectContaining({
+        question: { enabled: false, soundPath: "q.wav" },
+        planReady: { enabled: false, soundPath: "p.wav" },
+      }),
+    });
+  });
+
   it("does nothing when solo ranked", async () => {
     const shared = alertsWindow({});
     const solo = createPeer({ rank: "a001", revision: "r1", values: AlertSettingsSchema.parse({ updatedAt: 1 }) });
