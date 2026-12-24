@@ -284,23 +284,35 @@ describe("election", () => {
     expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "use-key" })).toBe(false);
   });
 
-  it("keeps an already-alerted claim valid when the winner crosses idleTimeoutMs before peers call elect", () => {
+  it("honors an existing claim across the idleTimeoutMs boundary in both arrival orders without duplicating or dropping alerts", () => {
+    // Arrival order 1: winner calls at 179.9s idle, loser calls 200ms later after winner crossed 180s.
     let clock = 1_000_000;
-    const { election, attach, report } = setup(() => clock);
-    attach("winA");
-    attach("winB");
-
-    report("winA", true, ["h"], 0);
+    const first = setup(() => clock);
+    first.attach("winA");
+    first.attach("winB");
+    first.report("winA", true, ["h"], 0);
     clock += 179_900;
-    report("winB", false, ["h"], 60_000);
+    first.report("winB", false, ["h"], 60_000);
 
-    // At 179.9s idle, explicitly used winA still wins Event 1; 200ms later winA crosses 180s while winB remains eligible.
-    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "idle-edge", idleTimeoutMs: 180_000 })).toBe(true);
+    expect(first.election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "idle-edge", idleTimeoutMs: 180_000 })).toBe(true);
     clock += 200;
-    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "idle-edge", idleTimeoutMs: 180_000 })).toBe(false);
+    expect(first.election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "idle-edge", idleTimeoutMs: 180_000 })).toBe(false);
 
     // Next distinct occurrence elects eligible winB cleanly while winA is idle-timed-out.
-    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "idle-edge", idleTimeoutMs: 180_000 })).toBe(true);
-    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "idle-edge", idleTimeoutMs: 180_000 })).toBe(false);
+    expect(first.election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "idle-edge", idleTimeoutMs: 180_000 })).toBe(true);
+    expect(first.election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "idle-edge", idleTimeoutMs: 180_000 })).toBe(false);
+
+    // Arrival order 2: loser calls at 179.9s idle (loses to winA), winner calls 200ms later after crossing 180s.
+    clock = 2_000_000;
+    const second = setup(() => clock);
+    second.attach("winA");
+    second.attach("winB");
+    second.report("winA", true, ["h"], 0);
+    clock += 179_900;
+    second.report("winB", false, ["h"], 60_000);
+
+    expect(second.election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "idle-edge-rev", idleTimeoutMs: 180_000 })).toBe(false);
+    clock += 200;
+    expect(second.election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "idle-edge-rev", idleTimeoutMs: 180_000 })).toBe(true);
   });
 });
