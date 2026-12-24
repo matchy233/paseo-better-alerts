@@ -135,6 +135,7 @@ Open **Alerts** in the sidebar or **Settings > Plugins > Better alerts**. All wi
 | Setting | Choices | Default |
 | --- | --- | --- |
 | **Alert style** | Visual + sound, Visual only, Sound only, Off | Visual + sound |
+| **Sound source** | Better alerts, Notification sounds plugin | Better alerts |
 | **Mute alerts** | on, off | off |
 | **Skip alerts for the agent I am viewing (this host only)** | on, off | on |
 | **Alert for subagents** | on, off | on |
@@ -149,11 +150,19 @@ Card position, duration, count, and font apply to floating and in-app cards. **S
 
 ### Custom sounds
 
-On **Events**, turn each event on or off and choose its sound. Pick a system sound if available, or enter an absolute path in **Sound file**. The file must be on the plugin host. Use WAV, MP3, or uncompressed AIFF up to 1 MiB.
+On **Events**, turn each event on or off and choose its sound. Pick a system sound if available, pick a sound from **Notification sounds** when installed, or enter an absolute path in **Sound file**. The file must be on the plugin host. Use WAV, MP3, or uncompressed AIFF up to 1 MiB.
 
 Click **Test sound** to check playback. If playback fails, Better alerts tries the built-in chime.
 
 The Command Center also offers **Test floating alert** and **Toggle mute alerts**.
+
+### Notification sounds integration
+
+Better alerts integrates optionally with [Notification sounds](https://github.com/BenKlingner/notification-sounds) (`benklingner/notification-sounds`) on the plugin host:
+
+- **Shared sound library:** when Notification sounds is installed on the plugin host, or when audio files exist in `$PASEO_HOME/notification-sounds` (MP3, WAV, OGG, M4A, AAC, or FLAC up to 5 MiB), Better alerts lists its bundled sounds, classic synthesized chimes, and custom library files in the **Events**, **Providers**, and **Projects** pickers.
+- **Follow Notification sounds rules:** set **Sound source** on **General** to **Notification sounds plugin** to follow Notification sounds' event mappings, provider and project rules, and volume for the five agent events. Terminal events continue using Better alerts' rules, and Better alerts keeps coordinating multi-host election, idle pause, mute, and cards.
+- **Avoid double sounds:** turn off **Enable sounds** inside Notification sounds, or disable the Notification sounds plugin, so only Better alerts plays audio while its sound library and mappings remain available.
 
 ### Provider and project rules
 
@@ -213,6 +222,7 @@ Copies sync settings every few seconds. On another host, click **Open active set
 
 - Better alerts reads agent and terminal details, message previews, and workspace, provider, project, and parent agent information. Rules store names and sound paths.
 - The plugin host reads custom sound files and sends audio bytes to the requesting window, which may be on another device.
+- When using Notification sounds as a library or sound source, the plugin host reads `$PASEO_HOME/plugin-settings/notification-sounds/sounds.json`, the installed plugin's bundled sound table, and audio files under `$PASEO_HOME/notification-sounds` strictly on the plugin host, sending only the selected audio bytes to the active window.
 - Floating cards pass text and font choices to a local helper. On Windows, the helper reads your language preferences and finds the window by a temporary title token. On macOS, it checks whether Paseo Desktop is running.
 - With **System notifications**, the OS notification center receives the title, status, host label, and preview.
 - Paseo Desktop reads OS idle time for election and **Pause when idle**. Multi-host daemons send a short hash of hostname, platform, and home folder to elect one plugin host.
