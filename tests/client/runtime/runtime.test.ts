@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ATTENTION_EVENT, TERMINAL_ATTENTION_EVENT } from "../../../client/runtime/attention";
 import type { AttentionApi, AttentionObserver } from "../../../client/runtime/observer";
 import { createAlertsRuntime, type AlertsRuntime, type AlertsRuntimeDeps } from "../../../client/runtime/runtime";
+import { createElection } from "../../../server/election";
 import { AlertSettingsSchema } from "../../../shared/settings";
 import { agentId, clientId, hostId, workspaceId } from "../../ids";
 
@@ -311,4 +312,49 @@ it("shows silent system notifications with custom sound, falls back to toast on 
   expect(deps.showSystemNotification).toHaveBeenLastCalledWith(expect.objectContaining({ requestPermission: true }));
   deps.systemNotificationsSupported.mockReturnValueOnce(false);
   expect(await runtime.testSystemNotification()).toEqual({ ok: false, reason: "notifications-unsupported" });
+});
+
+it("elects before focused-agent suppression so subsequent identical alerts on another window neither duplicate nor drop", async () => {
+  const election = createElection(() => Date.now());
+  const wireElection = (id: string, targetDeps: AlertsRuntimeDeps) => {
+    targetDeps.clientId = clientId(id);
+    targetDeps.openPresence = (onAttached) => {
+      const ac = new AbortController();
+      election.attach(clientId(id), ac.signal);
+      onAttached(id);
+      return { ready: Promise.resolve(), release: () => ac.abort() };
+    };
+    targetDeps.reportClient = vi.fn(async (input) => { election.report(input); });
+    targetDeps.electAlert = vi.fn(async (input) => election.elect(input));
+  };
+
+  const winA = fixture();
+  const winB = fixture();
+  wireElection("winA", winA.deps);
+  wireElection("winB", winB.deps);
+  winA.deps.isWindowFocused = vi.fn(() => true);
+  winA.deps.isAgentFocused = vi.fn(() => true);
+  winB.deps.isAgentFocused = vi.fn(() => false);
+  winA.start();
+  winB.start();
+  winA.useWindow();
+  await vi.advanceTimersByTimeAsync(100);
+
+  // Event 1: winB calls first and loses; winA wins election (consuming the claim) and suppresses locally because agentFocused is true.
+  await winB.alert({ notification: { title: "Agent", body: "Allow?", data: {} } });
+  await winA.alert({ notification: { title: "Agent", body: "Allow?", data: {} } });
+  expect(winA.deps.showToast).not.toHaveBeenCalled();
+  expect(winB.deps.showToast).not.toHaveBeenCalled();
+
+  // Focus switches to winB viewing another agent; Event 2 with identical content must alert only on winB.
+  await vi.advanceTimersByTimeAsync(1_000);
+  winA.deps.isWindowFocused = vi.fn(() => false);
+  winA.deps.isAgentFocused = vi.fn(() => false);
+  winB.deps.isWindowFocused = vi.fn(() => true);
+  winB.useWindow();
+  await vi.advanceTimersByTimeAsync(100);
+  await winA.alert({ notification: { title: "Agent", body: "Allow?", data: {} } });
+  await winB.alert({ notification: { title: "Agent", body: "Allow?", data: {} } });
+  expect(winA.deps.showToast).not.toHaveBeenCalled();
+  expect(winB.deps.showToast).toHaveBeenCalledOnce();
 });

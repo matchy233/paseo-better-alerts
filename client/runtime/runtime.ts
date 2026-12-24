@@ -245,12 +245,14 @@ class Runtime {
     try {
       const settings = await this.deps.readSettings();
       if (!this.leading() || !settings) return;
-      const { agent, kind, plan } = await this.plan({ host, signal, settings });
-      if (!this.leading() || isSilentPlan(plan)) return;
+      // Elect before local planning/suppression so every listening window consumes per-event claims symmetrically.
       if (!(await this.presence.isElected(host.hostId, {
         idleTimeoutMs: settings.idleTimeoutMinutes * 60_000,
         eventKey: signalEventKey(host.hostId, signal),
       })) || !this.leading()) return;
+      if (settings.muted || settings.mode === "off") return;
+      const { agent, kind, plan } = await this.plan({ host, signal, settings });
+      if (!this.leading() || isSilentPlan(plan)) return;
       if (plan.sound !== null) void this.testSound(kind, plan.sound).catch(() => {});
       await this.deliverCard({ host, signal, agent, kind, settings, surface: plan.visual });
     } catch {}

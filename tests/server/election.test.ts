@@ -243,7 +243,7 @@ describe("election", () => {
     expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "dup-key" })).toBe(true);
   });
 
-  it("delivers repeated alerts when a new window joins between occurrences and avoids duplicates after focused-agent suppression", () => {
+  it("delivers repeated alerts when a new window joins between occurrences, handles mid-election focus switches, and ignores intervening use reports", () => {
     let clock = 1_000_000;
     const { election, attach, report } = setup(() => clock);
     attach("winA");
@@ -260,16 +260,27 @@ describe("election", () => {
     expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "join-key" })).toBe(true);
     expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "join-key" })).toBe(false);
 
-    // Focused-agent suppression: winA suppresses Event 1 before elect(), only winB calls elect() and loses.
+    // Mid-election focus switch: winB calls first and loses to winA; focus switches to winB before winA calls.
+    // winA must still win Event 1 instead of both windows losing.
     clock += EVENT_CLAIM_TTL_MS;
     report("winA", true, ["h"], 0);
-    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "supp-key" })).toBe(false);
-
-    // Focus moves to winB viewing another agent; Event 2 must alert only on winB, never on winA.
-    clock += 1_000;
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "switch-key" })).toBe(false);
+    clock += 200;
     report("winB", true, ["h"], 0);
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "switch-key" })).toBe(true);
+
+    // Intervening explicit use report on winA between winB's loss and winA's call must not leave a stale claim.
+    clock += EVENT_CLAIM_TTL_MS;
+    report("winA", true, ["h"], 0);
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "use-key" })).toBe(false);
+    clock += 100;
+    report("winA", true, ["h"], 0);
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "use-key" })).toBe(true);
+
+    // Focus switches to winB; Event 2 with identical key elects winB cleanly and deduplicates winA.
     clock += 500;
-    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "supp-key" })).toBe(false);
-    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "supp-key" })).toBe(true);
+    report("winB", true, ["h"], 0);
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "use-key" })).toBe(true);
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "use-key" })).toBe(false);
   });
 });
