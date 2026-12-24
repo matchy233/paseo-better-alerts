@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AlertSettingsSchema, type AlertSettings } from "../../../shared/settings";
 import {
-  createRpcSettingsStore, effectiveSettings, MISSING_REVISION, parseStoredSettings, reconcileSettings, toggleMuted,
-  type SettingsStore, type StoredSettings,
+  createLegacyCompatStore, createRpcSettingsStore, effectiveSettings, MISSING_REVISION, parseStoredSettings,
+  reconcileSettings, toggleMuted, type SettingsStore, type StoredSettings,
 } from "../../../client/runtime/settings-sync";
 
 interface MemoryStoreOptions {
@@ -304,5 +304,116 @@ describe("reconcileSettings", () => {
     expect(newRaw.idleTimeoutMinutes).toBe(5);
     expect(newRaw.events.question).toEqual({ enabled: false, soundPath: "q.wav" });
     expect(newRaw.providerRules.claude.soundPaths).toEqual({ needsInput: "n.wav", question: "q.wav" });
+
+    // An unmodified 0.3.2 follower reading the upgraded peer's v3 compat store gets 0.3.2-valid values and can bootstrap cleanly.
+    const compatView = createLegacyCompatStore(upgradedStore, () => "top-right");
+    const exposedToOldFollower = await compatView.read();
+    expect(exposedToOldFollower?.values).toBeTruthy();
+    const parsedByOldFollower = LegacySettingsSchema.safeParse(exposedToOldFollower?.values);
+    expect(parsedByOldFollower.success).toBe(true);
+    if (parsedByOldFollower.success) {
+      expect(parsedByOldFollower.data.floatingCorner).toBe("top-right");
+      expect(parsedByOldFollower.data.floatingEnabled).toBe(false);
+      expect(parsedByOldFollower.data.providerRules.claude.soundPaths).toEqual({ needsInput: "n.wav" });
+    }
+  });
+
+  it("preserves a newer upgraded follower's split settings across three-host reconciliation when a legacy edit wins", async () => {
+    const staleLeader = memoryStore({
+      revision: "r-leader",
+      values: settingsWith({
+        muted: false,
+        backgroundSurface: "in-app",
+        idleTimeoutMinutes: 0,
+        updatedAt: 500,
+        events: {
+          ...settingsWith().events,
+          question: { enabled: true, soundPath: "" },
+          planReady: { enabled: true, soundPath: "" },
+        },
+      }),
+    });
+    const newerFollower = memoryStore({
+      revision: "r-follower",
+      values: settingsWith({
+        muted: false,
+        backgroundSurface: "system",
+        idleTimeoutMinutes: 10,
+        updatedAt: 1000,
+        events: {
+          ...settingsWith().events,
+          question: { enabled: false, soundPath: "q.wav" },
+          planReady: { enabled: false, soundPath: "p.wav" },
+        },
+      }),
+    });
+    let legacyRaw = {
+      mode: "visual-and-sound",
+      muted: true,
+      floatingEnabled: false,
+      floatingCorner: "bottom-right",
+      updatedAt: 2000,
+      events: {
+        needsInput: { enabled: true, soundPath: "" },
+        error: { enabled: true, soundPath: "" },
+        completion: { enabled: false, soundPath: "" },
+        terminalNeedsInput: { enabled: true, soundPath: "" },
+        terminalFinished: { enabled: false, soundPath: "" },
+      },
+    };
+    const legacyPeer: SettingsStore = {
+      async read() {
+        return { revision: "r-old", values: structuredClone(legacyRaw) as unknown as AlertSettings };
+      },
+      async write() {
+        return true;
+      },
+    };
+
+    // Pass 1: legacy edit (2000) wins, merged against newerFollower (1000) rather than staleLeader (500).
+    expect(await reconcileSettings([staleLeader.store, newerFollower.store, legacyPeer])).toBe(true);
+    for (const host of [staleLeader, newerFollower]) {
+      expect(host.snapshot().values).toMatchObject({
+        muted: true,
+        updatedAt: 2000,
+        backgroundSurface: "system",
+        idleTimeoutMinutes: 10,
+        events: expect.objectContaining({
+          question: { enabled: false, soundPath: "q.wav" },
+          planReady: { enabled: false, soundPath: "p.wav" },
+        }),
+      });
+    }
+
+    // Pass 2: equal timestamps across both upgraded hosts converge cleanly without staleLeader overwriting newerFollower.
+    expect(await reconcileSettings([staleLeader.store, newerFollower.store, legacyPeer])).toBe(false);
+    expect(newerFollower.snapshot().values?.idleTimeoutMinutes).toBe(10);
+    expect(newerFollower.snapshot().values?.events.question).toEqual({ enabled: false, soundPath: "q.wav" });
+
+    // Even if a 0.3.2 leader calls write() directly on a stale upgraded RPC store, resolveMergeBase preserves newerFollower's fields.
+    let staleRaw = settingsWith({ muted: false, idleTimeoutMinutes: 0, updatedAt: 500 });
+    let staleRev = "r-stale";
+    const staleRpcStore = createRpcSettingsStore(
+      {
+        async read() {
+          return { status: "ready", revision: staleRev, values: structuredClone(staleRaw) };
+        },
+        async write(input) {
+          if (input.revision !== staleRev) return { status: "conflict" };
+          staleRaw = AlertSettingsSchema.parse(input.values);
+          staleRev = `rev:${JSON.stringify(staleRaw)}`;
+          return { status: "saved" };
+        },
+      },
+      { resolveMergeBase: async () => newerFollower.snapshot().values },
+    );
+    expect(await staleRpcStore.write(staleRev, structuredClone(legacyRaw) as unknown as AlertSettings)).toBe(true);
+    expect(staleRaw).toMatchObject({
+      muted: true,
+      updatedAt: 2000,
+      backgroundSurface: "system",
+      idleTimeoutMinutes: 10,
+      events: expect.objectContaining({ question: { enabled: false, soundPath: "q.wav" } }),
+    });
   });
 });

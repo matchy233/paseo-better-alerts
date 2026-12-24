@@ -1,6 +1,6 @@
 import {
-  AlertSettingsSchema, isLegacySettings, mergeLegacySettings, stampSettings, toLegacyWireSettings, toWireSettings,
-  type AlertSettings, type ResolvedCorner,
+  AlertSettingsSchema, isLegacySettings, mergeLegacySettings, stampSettings, toLegacySnapshotValues,
+  toLegacyWireSettings, toWireSettings, type AlertSettings, type ResolvedCorner,
 } from "../../shared/settings";
 
 // Paseo's PluginSettingsStore returns revision "missing" when alerts.json does not exist on disk.
@@ -72,16 +72,8 @@ function samePreferences(left: AlertSettings, right: AlertSettings): boolean {
 }
 
 function legacyProjection(settings: AlertSettings, fallbackCorner: ResolvedCorner): unknown {
-  const wire = toLegacyWireSettings(settings, fallbackCorner);
-  const {
-    updatedAt: _updatedAt,
-    backgroundSurface: _surface,
-    idleTimeoutMinutes: _idle,
-    events,
-    ...rest
-  } = wire;
-  const { question: _q, planReady: _p, ...legacyEvents } = events;
-  return canonical({ ...rest, events: legacyEvents });
+  const { updatedAt: _updatedAt, ...prefs } = toLegacySnapshotValues(settings, fallbackCorner);
+  return canonical(prefs);
 }
 
 function sameLegacyPreferences(
@@ -181,7 +173,10 @@ export interface SettingsRpcClient {
 }
 
 /** Wraps host settings RPCs and guards against older 0.3.2 peer bundles overwriting newer fields on equal timestamps. */
-export function createRpcSettingsStore(rpcClient: SettingsRpcClient): SettingsStore {
+export function createRpcSettingsStore(
+  rpcClient: SettingsRpcClient,
+  options?: { resolveMergeBase?: () => Promise<AlertSettings | null> },
+): SettingsStore {
   let lastRead: StoredSettings | null = null;
 
   async function read(): Promise<StoredSettings | null> {
@@ -204,7 +199,10 @@ export function createRpcSettingsStore(rpcClient: SettingsRpcClient): SettingsSt
           const current = lastRead?.revision === revision ? lastRead : await read();
           if (current && isPersisted(current) && !current.legacy) {
             if (updatedAtOf(current.values) >= updatedAtOf(values)) return false;
-            const merged = mergeLegacySettings(current.values, values);
+            const clusterBase = await options?.resolveMergeBase?.().catch(() => null);
+            const mergeBase =
+              clusterBase && updatedAtOf(clusterBase) > updatedAtOf(current.values) ? clusterBase : current.values;
+            const merged = mergeLegacySettings(mergeBase, values);
             if (!merged) return false;
             next = merged;
           } else {
@@ -220,6 +218,26 @@ export function createRpcSettingsStore(rpcClient: SettingsRpcClient): SettingsSt
         return false;
       }
     },
+  };
+}
+
+/** Exposes a 0.3.2-schema-compatible read view over a current SettingsStore for older peers on WINDOW_KEY v3. */
+export function createLegacyCompatStore(
+  store: SettingsStore,
+  fallbackCorner: () => ResolvedCorner = () => "bottom-right",
+): SettingsStore {
+  return {
+    async read() {
+      const stored = await store.read();
+      if (!stored || stored.values === null) return stored;
+      const values = normalizeSnapshotValues(stored);
+      if (!values) return { revision: stored.revision, values: null };
+      return {
+        revision: stored.revision,
+        values: toLegacySnapshotValues(values, fallbackCorner()) as unknown as AlertSettings,
+      };
+    },
+    write: (revision, values) => store.write(revision, values),
   };
 }
 
@@ -248,16 +266,24 @@ export async function reconcileSettings(stores: readonly SettingsStore[]): Promi
     .filter((entry): entry is { store: SettingsStore; stored: StoredSettings } => entry.stored !== null);
   const authoritative = pickAuthoritativeEntry(entries.map((entry) => entry.stored));
   if (!authoritative) return false;
-  const sourceKey = JSON.stringify(canonical(authoritative.values));
+  // When a legacy edit wins, merge onto the single newest non-legacy snapshot so all upgraded hosts converge together.
+  const newestCurrent = authoritative.legacy
+    ? pickAuthoritativeEntry(
+        entries.map((entry) => entry.stored).filter((stored) => isPersisted(stored) && !isLegacySnapshot(stored)),
+      )
+    : null;
+  const currentTargetValues = newestCurrent
+    ? (mergeLegacySettings(newestCurrent.values, authoritative.raw) ?? authoritative.values)
+    : authoritative.values;
   const writes = entries
-    .filter((entry) => needsSync(entry.store, authoritative.values, entry.stored, sourceKey))
-    .map(async (entry) => {
-      let next = authoritative.values;
-      if (authoritative.legacy && isPersisted(entry.stored) && !isLegacySnapshot(entry.stored)) {
-        const current = normalizeSnapshotValues(entry.stored);
-        if (current) next = mergeLegacySettings(current, authoritative.raw) ?? next;
-      }
-      const saved = await writeCompatible(entry.store, entry.stored, next);
+    .map((entry) => {
+      const targetValues = isLegacySnapshot(entry.stored) ? authoritative.values : currentTargetValues;
+      const sourceKey = JSON.stringify(canonical(targetValues));
+      return { entry, targetValues, sourceKey };
+    })
+    .filter(({ entry, targetValues, sourceKey }) => needsSync(entry.store, targetValues, entry.stored, sourceKey))
+    .map(async ({ entry, targetValues, sourceKey }) => {
+      const saved = await writeCompatible(entry.store, entry.stored, targetValues);
       if (saved) triedSyncState.set(entry.store, { revision: entry.stored.revision, sourceKey });
       return saved;
     });

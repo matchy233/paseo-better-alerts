@@ -3,7 +3,7 @@ import type { AlertsRuntime } from "./runtime/runtime";
 import { SETTINGS_SCREEN_ID } from "../shared/settings";
 import { toggleMuted } from "./runtime/settings-sync";
 import type { MountedWindow } from "./mounted-window";
-import { actingCopy, type AlertsWindow, type WindowPeer } from "./window";
+import { actingCopy, peerSettings, type AlertsWindow, type WindowPeer } from "./window";
 import { TEST_FAILURE_TEXT } from "./settings/text";
 
 export function addAlertCommands(input: {
@@ -33,7 +33,7 @@ export function addAlertCommands(input: {
       icon: "BellOff",
       context: "global",
       async onSelect() {
-        const muted = await toggleMuted(actingCopy(shared, self).settings);
+        const muted = await toggleMuted(peerSettings(actingCopy(shared, self)));
         if (muted === null) mounted.toast?.error("Alerts mute could not be changed.");
         else mounted.toast?.show(muted ? "Alerts muted." : "Alerts unmuted.");
       },

@@ -14,7 +14,7 @@ export function contributeAlerts(client: PluginClientContext): () => void {
   const mounted = mountedWindow();
   const shared = alertsWindow();
   let runtime: AlertsRuntime | null = null;
-  const self = createSelfPeer(client, () => runtime);
+  const self = createSelfPeer(client, () => runtime, shared);
   const { deps, pendingJump } = createEffects(
     client,
     mounted,

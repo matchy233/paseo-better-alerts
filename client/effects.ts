@@ -9,36 +9,49 @@ import {
 import { leads } from "./runtime/peers";
 import type { AlertsRuntimeDeps } from "./runtime/ports";
 import type { AlertsRuntime } from "./runtime/runtime";
-import { createRpcSettingsStore, effectiveSettings, type SettingsStore } from "./runtime/settings-sync";
-import { JUMP_SCREEN_ID, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
+import {
+  createLegacyCompatStore, createRpcSettingsStore, effectiveSettings, type SettingsStore,
+} from "./runtime/settings-sync";
+import { JUMP_SCREEN_ID, resolveCorner, SETTINGS_ID, SETTINGS_SCREEN_ID } from "../shared/settings";
 import type { PendingJump } from "./jump-screen";
 import type { MountedWindow } from "./mounted-window";
 import {
   desktopDaemonServerId, desktopPlatform, hostFontFamily, isWindowFocused, markWindowTitle, onWindowUse, osPlatform,
   requestSystemNotificationPermission, showSystemNotification, showToastCard, systemIdleMs, systemNotificationsSupported,
 } from "./web";
-import { composerFor, floatingPeers, isAgentFocused, type AlertsWindow, type WindowPeer } from "./window";
+import {
+  bestCurrentSettings, composerFor, floatingPeers, isAgentFocused, peerSettings, type AlertsWindow, type WindowPeer,
+} from "./window";
 
 const randomId = (prefix: string) =>
   `${prefix}${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
 
-export function createSettingsStore(client: PluginClientContext): SettingsStore {
+export function createSettingsStore(client: PluginClientContext, shared?: AlertsWindow): SettingsStore {
   const rpc = settingsRpc(SETTINGS_ID);
-  return createRpcSettingsStore({
-    read: () => client.rpc(rpc.read, {}),
-    write: (input) => client.rpc(rpc.write, input),
-  });
+  return createRpcSettingsStore(
+    {
+      read: () => client.rpc(rpc.read, {}),
+      write: (input) => client.rpc(rpc.write, input),
+    },
+    shared ? { resolveMergeBase: () => bestCurrentSettings(shared) } : undefined,
+  );
 }
 
 /** `current` is read on every call: the runtime is created after the peer, because its deps need the peer. */
-export function createSelfPeer(client: PluginClientContext, current: () => AlertsRuntime | null): WindowPeer {
+export function createSelfPeer(
+  client: PluginClientContext,
+  current: () => AlertsRuntime | null,
+  shared?: AlertsWindow,
+): WindowPeer {
+  const currentSettings = createSettingsStore(client, shared);
   return {
     rank: () => current()?.rank() ?? null,
     syncRole: () => current()?.syncRole(),
     setHosts: (hosts) => current()?.setHosts(hosts),
     composers: (selector) => client.composers(selector),
     showFloating: async (request) => current()?.showFloatingHere(request) ?? "helper-failed",
-    settings: createSettingsStore(client),
+    settings: createLegacyCompatStore(currentSettings, () => resolveCorner("system", osPlatform())),
+    currentSettings,
     openSettings: () => client.openSettings(SETTINGS_SCREEN_ID),
   };
 }
@@ -56,7 +69,7 @@ export function createEffects(
   const deps: AlertsRuntimeDeps = {
     clientId,
     resolveApi: getPaseoClient,
-    readSettings: async () => effectiveSettings(await self.settings.read()),
+    readSettings: async () => effectiveSettings(await peerSettings(self).read()),
     loadSound: (path) =>
       client.rpc(loadSoundRpc, { path }).catch(() => ({ ok: false, error: "read-failed" }) as const),
     listSystemSounds: () => client.rpc(listSystemSoundsRpc, {}).then(({ sounds }) => sounds).catch(() => []),

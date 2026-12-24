@@ -162,6 +162,31 @@ export function toWireSettings(values: AlertSettings): AlertSettings & { floatin
   return { ...values, floatingEnabled: values.backgroundSurface === "floating" };
 }
 
+/** Projects current settings to the exact 0.3.2 schema shape (concrete corner, floatingEnabled, 5-key events & rules). */
+export function toLegacySnapshotValues(
+  values: AlertSettings,
+  fallbackCorner: ResolvedCorner = "bottom-right",
+): Record<string, unknown> {
+  const {
+    backgroundSurface,
+    idleTimeoutMinutes: _idle,
+    floatingCorner,
+    providerRules,
+    projectRules,
+    events,
+    ...rest
+  } = values;
+  const { question: _q, planReady: _p, ...legacyEvents } = events;
+  return {
+    ...rest,
+    floatingEnabled: backgroundSurface === "floating",
+    floatingCorner: floatingCorner === "system" ? fallbackCorner : floatingCorner,
+    providerRules: stripLegacyRules(providerRules),
+    projectRules: stripLegacyRules(projectRules),
+    events: legacyEvents,
+  };
+}
+
 /** Adapts current settings so 0.3.2 daemons (concrete corner enum, 5-key rule soundPaths, floatingEnabled) accept writes. */
 export function toLegacyWireSettings(
   values: AlertSettings,
