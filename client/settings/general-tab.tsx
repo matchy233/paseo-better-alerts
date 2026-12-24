@@ -39,7 +39,7 @@ function soundSourceHint(source: SoundSource, info: NotificationSoundsInfo | nul
     }
     return "Follows Notification sounds' event mappings, provider/project rules, and volume for the five agent events. Terminal events still use Better alerts.";
   }
-  if (info && info.sounds.length > 0) {
+  if (info && (info.hasSounds ?? info.sounds.length > 0)) {
     return "Uses Better alerts' own Events, Providers, and Projects settings. Sounds from Notification sounds are also available in the sound pickers.";
   }
   return "Uses Better alerts' own Events, Providers, and Projects settings. Install benklingner/notification-sounds on this host to use its sound library or event mappings.";

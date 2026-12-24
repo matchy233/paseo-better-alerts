@@ -16,14 +16,21 @@ const theme = {
 const goodSound = { ok: true, base64: "AA==", mimeType: "audio/mpeg" } as const;
 
 const runtimes: AlertsRuntime[] = [];
-function fixture(agentSnapshot: {
-  title?: string | null;
-  pendingPermissions?: readonly { kind?: string }[];
-} = { title: "Agent" }) {
+function fixture(
+  agentSnapshot: {
+    title?: string | null;
+    provider?: string;
+    cwd?: string;
+    workspaceId?: string;
+    pendingPermissions?: readonly { kind?: string }[];
+  } | null = { title: "Agent" },
+  apiOverrides?: Partial<Pick<AttentionApi, "workspaces" | "projects">>,
+) {
   let observer: AttentionObserver | undefined;
   const api: AttentionApi = {
     agents: { ref: () => ({ refresh: async () => undefined, current: () => agentSnapshot }) },
-    workspaces: { ref: () => ({ refresh: async () => ({ projectId: "p1" }) }) },
+    workspaces: apiOverrides?.workspaces ?? { ref: () => ({ refresh: async () => ({ projectId: "p1" }) }) },
+    ...(apiOverrides?.projects ? { projects: apiOverrides.projects } : {}),
     observeEvents: () => ({
       subscribe(next) { observer = next; return () => {}; },
       release: async () => {},
@@ -431,5 +438,118 @@ it("delegates agent event audio to Notification sounds when soundSource is notif
     }),
   });
   runtimes.push(withInfo);
-  expect(await withInfo.notificationSoundsInfo()).toMatchObject({ available: true, pluginInstalled: true });
+  expect(await withInfo.notificationSoundsInfo({ includeSounds: false })).toMatchObject({
+    available: true,
+    pluginInstalled: true,
+  });
+});
+
+it("resolves workspace-less agents by cwd and flags lookup failures so Notification sounds never bypasses muted projects", async () => {
+  const projectsList = vi.fn().mockResolvedValue({
+    projects: [
+      { projectId: "proj-root", projectRootPath: "C:\\Work\\Mono" },
+      { projectId: "proj-nested", projectRootPath: "C:\\Work\\Mono\\Packages\\App" },
+      { projectId: "proj-posix", projectRootPath: "/srv/repo" },
+    ],
+  });
+
+  // 1. Workspace-less Windows agent matches the longest project root case-insensitively and normalizes slashes.
+  const nestedWin = fixture(
+    { title: "Agent", provider: "claude", cwd: "c:/work/mono/packages/app/src" },
+    { projects: { list: projectsList } },
+  );
+  const resolveWin = vi.fn<NonNullable<AlertsRuntimeDeps["resolveNotificationSound"]>>().mockResolvedValue({ status: "silent" });
+  const winDeps = { ...nestedWin.deps, resolveNotificationSound: resolveWin };
+  winDeps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ soundSource: "notification-sounds" }));
+  const winRuntime = createAlertsRuntime(winDeps);
+  runtimes.push(winRuntime);
+  winRuntime.setHosts([host]);
+
+  await nestedWin.alert();
+  expect(resolveWin).toHaveBeenCalledWith({
+    kind: "needsInput",
+    provider: "claude",
+    projectId: "proj-nested",
+  });
+
+  // 2. Workspace-less agent outside every known project succeeds with projectId: null (no lookup failure).
+  const outside = fixture(
+    { title: "Agent", provider: "claude", cwd: "/srv/repo-other/work" },
+    { projects: { list: projectsList } },
+  );
+  const resolveOutside = vi
+    .fn<NonNullable<AlertsRuntimeDeps["resolveNotificationSound"]>>()
+    .mockResolvedValue({ status: "play", base64: "T0dH", mimeType: "audio/ogg" });
+  const outsideDeps = { ...outside.deps, resolveNotificationSound: resolveOutside };
+  outsideDeps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ soundSource: "notification-sounds" }));
+  const outsideRuntime = createAlertsRuntime(outsideDeps);
+  runtimes.push(outsideRuntime);
+  outsideRuntime.setHosts([host]);
+
+  await outside.alert();
+  expect(resolveOutside).toHaveBeenCalledWith({
+    kind: "needsInput",
+    provider: "claude",
+    projectId: null,
+  });
+
+  // 3. Failed workspace refresh sets projectLookupFailed: true instead of falling through with projectId: null.
+  const failingWs = fixture(
+    { title: "Agent", provider: "claude", cwd: "/srv/other", workspaceId: "w-broken" },
+    {
+      workspaces: { ref: () => ({ refresh: async () => { throw new Error("timeout"); } }) },
+      projects: { list: projectsList },
+    },
+  );
+  const resolveBrokenWs = vi.fn<NonNullable<AlertsRuntimeDeps["resolveNotificationSound"]>>().mockResolvedValue({ status: "silent" });
+  const brokenWsDeps = { ...failingWs.deps, resolveNotificationSound: resolveBrokenWs };
+  brokenWsDeps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ soundSource: "notification-sounds" }));
+  const brokenWsRuntime = createAlertsRuntime(brokenWsDeps);
+  runtimes.push(brokenWsRuntime);
+  brokenWsRuntime.setHosts([host]);
+
+  await failingWs.alert();
+  expect(resolveBrokenWs).toHaveBeenCalledWith({
+    kind: "needsInput",
+    provider: "claude",
+    projectId: null,
+    projectLookupFailed: true,
+  });
+
+  // 4. Failed projects.list() for a workspace-less agent sets projectLookupFailed: true.
+  const failingProjects = fixture(
+    { title: "Agent", provider: "claude", cwd: "/srv/repo" },
+    { projects: { list: vi.fn().mockRejectedValue(new Error("offline")) } },
+  );
+  const resolveBrokenProj = vi.fn<NonNullable<AlertsRuntimeDeps["resolveNotificationSound"]>>().mockResolvedValue({ status: "silent" });
+  const brokenProjDeps = { ...failingProjects.deps, resolveNotificationSound: resolveBrokenProj };
+  brokenProjDeps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ soundSource: "notification-sounds" }));
+  const brokenProjRuntime = createAlertsRuntime(brokenProjDeps);
+  runtimes.push(brokenProjRuntime);
+  brokenProjRuntime.setHosts([host]);
+
+  await failingProjects.alert();
+  expect(resolveBrokenProj).toHaveBeenCalledWith({
+    kind: "needsInput",
+    provider: "claude",
+    projectId: null,
+    projectLookupFailed: true,
+  });
+
+  // 5. Missing agent snapshot (failed agentInfo) also sets projectLookupFailed: true.
+  const missingAgent = fixture(null);
+  const resolveMissingAgent = vi.fn<NonNullable<AlertsRuntimeDeps["resolveNotificationSound"]>>().mockResolvedValue({ status: "silent" });
+  const missingAgentDeps = { ...missingAgent.deps, resolveNotificationSound: resolveMissingAgent };
+  missingAgentDeps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ soundSource: "notification-sounds" }));
+  const missingAgentRuntime = createAlertsRuntime(missingAgentDeps);
+  runtimes.push(missingAgentRuntime);
+  missingAgentRuntime.setHosts([host]);
+
+  await missingAgent.alert();
+  expect(resolveMissingAgent).toHaveBeenCalledWith({
+    kind: "needsInput",
+    provider: null,
+    projectId: null,
+    projectLookupFailed: true,
+  });
 });

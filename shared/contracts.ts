@@ -99,18 +99,24 @@ export const listSystemSoundsRpc = defineRpc({
   output: z.object({ sounds: z.array(SystemSoundSchema) }),
 });
 
+export const NotificationSoundsInfoInputSchema = z.object({
+  includeSounds: z.boolean().default(true),
+});
+export type NotificationSoundsInfoInput = z.input<typeof NotificationSoundsInfoInputSchema>;
+
 export const NotificationSoundsInfoSchema = z.object({
   available: z.boolean(),
   pluginInstalled: z.boolean(),
   pluginEnabled: z.boolean(),
   settingsFound: z.boolean(),
   settingsEnabled: z.boolean(),
+  hasSounds: z.boolean().optional(),
   sounds: z.array(SystemSoundSchema),
 });
 export type NotificationSoundsInfo = z.infer<typeof NotificationSoundsInfoSchema>;
 export const notificationSoundsInfoRpc = defineRpc({
   name: "alerts.notification-sounds-info",
-  input: z.object({}),
+  input: NotificationSoundsInfoInputSchema,
   output: NotificationSoundsInfoSchema,
 });
 
@@ -118,6 +124,7 @@ export const ResolveNotificationSoundInputSchema = z.object({
   kind: AlertKindSchema,
   provider: z.string().nullable(),
   projectId: z.string().nullable(),
+  projectLookupFailed: z.boolean().optional(),
 });
 export type ResolveNotificationSoundInput = z.infer<typeof ResolveNotificationSoundInputSchema>;
 export const ResolveNotificationSoundResultSchema = z.discriminatedUnion("status", [

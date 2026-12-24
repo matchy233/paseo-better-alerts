@@ -1,7 +1,8 @@
 import type { AgentTarget, AlertCard, AlertTarget, AlertThemeColors, FloatingTheme } from "../../shared/alerts";
 import type {
   ElectAlertInput, FloatingClick, FloatingFailure, FloatingOutcome, LoadSoundResult, NotificationSoundsInfo,
-  ReportClientInput, ResolveNotificationSoundInput, ResolveNotificationSoundResult, ShowFloatingInput, SystemSound,
+  NotificationSoundsInfoInput, ReportClientInput, ResolveNotificationSoundInput, ResolveNotificationSoundResult,
+  ShowFloatingInput, SystemSound,
 } from "../../shared/contracts";
 import type { AlertSettings, ResolvedCorner } from "../../shared/settings";
 import type { ClientId } from "../../shared/ids";
@@ -59,7 +60,7 @@ export interface SoundPort {
   /** Sounds installed on this copy's plugin host; empty when it cannot be asked. */
   listSystemSounds(): Promise<SystemSound[]>;
   /** Optional Notification sounds catalog and status on this copy's plugin host. */
-  notificationSoundsInfo?(): Promise<NotificationSoundsInfo>;
+  notificationSoundsInfo?(input?: NotificationSoundsInfoInput): Promise<NotificationSoundsInfo>;
   /** Resolves an agent event sound from Notification sounds' own settings, rules, and volume. */
   resolveNotificationSound?(input: ResolveNotificationSoundInput): Promise<ResolveNotificationSoundResult>;
   playAudio(input: { base64: string; mimeType: string }): Promise<void>;

@@ -28,7 +28,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(electAlertRpc, election.elect);
   server.handle(loadSoundRpc, ({ path }) => load(path));
   server.handle(listSystemSoundsRpc, async () => ({ sounds: await listSystemSounds() }));
-  server.handle(notificationSoundsInfoRpc, () => notificationSounds.inspect());
+  server.handle(notificationSoundsInfoRpc, (input) => notificationSounds.inspect(input));
   server.handle(resolveNotificationSoundRpc, (input) => notificationSounds.resolve(input));
   return () => driver.dispose();
 }

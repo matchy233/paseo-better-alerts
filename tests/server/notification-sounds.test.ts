@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -130,6 +130,19 @@ describe("notification-sounds integration", () => {
     expect(info.pluginEnabled).toBe(true);
     expect(info.settingsFound).toBe(false);
     expect(info.settingsEnabled).toBe(true);
+    expect(info.hasSounds).toBe(true);
+
+    // Status-only inspection (General tab) omits custom filenames and catalog entries.
+    const statusOnly = await ns.inspect({ includeSounds: false });
+    expect(statusOnly).toEqual({
+      available: true,
+      pluginInstalled: true,
+      pluginEnabled: true,
+      settingsFound: false,
+      settingsEnabled: true,
+      hasSounds: true,
+      sounds: [],
+    });
 
     const paths = info.sounds.map((s) => s.path);
     expect(paths).toContain("ns:bundled:UI/Gentle mallet task completed");
@@ -255,6 +268,11 @@ describe("notification-sounds integration", () => {
     const permission = await ns.resolve({ kind: "needsInput", provider: null, projectId: "proj_alpha" });
     expect(permission.status).toBe("play");
 
+    // Lookup failures fail closed (silent) so muted projects are never bypassed.
+    expect(
+      await ns.resolve({ kind: "completion", provider: "claude", projectId: null, projectLookupFailed: true }),
+    ).toEqual({ status: "silent" });
+
     // Terminal events are not part of Notification sounds and cleanly fall back to Better alerts.
     expect(await ns.resolve({ kind: "terminalNeedsInput", provider: null, projectId: null })).toEqual({ status: "fallback" });
     expect(await ns.resolve({ kind: "terminalFinished", provider: null, projectId: null })).toEqual({ status: "fallback" });
@@ -269,12 +287,16 @@ describe("notification-sounds integration", () => {
       pluginEnabled: false,
       settingsFound: false,
       settingsEnabled: false,
+      hasSounds: false,
       sounds: [],
     });
-    expect(await emptyNs.resolve({ kind: "completion", provider: null, projectId: null })).toEqual({ status: "fallback" });
+    expect(await emptyNs.resolve({ kind: "completion", provider: null, projectId: null, projectLookupFailed: true })).toEqual({
+      status: "fallback",
+    });
+    expect(await emptyNs.loadRef("ns:custom:NUL.wav")).toEqual({ ok: false, error: "not-found" });
 
     const outside = path.join(paseoHome, "outside.wav");
-    await writeFile(outside, makeWav());
+    await writeFile(outside, makeWav(9000));
     const customDir = path.join(paseoHome, "notification-sounds");
     await mkdir(customDir, { recursive: true });
     let symlinkCreated = false;
@@ -288,6 +310,45 @@ describe("notification-sounds integration", () => {
       const info = await emptyNs.inspect();
       expect(info.sounds.map((s) => s.path)).not.toContain("ns:custom:linked.wav");
       expect(await emptyNs.loadRef("ns:custom:linked.wav")).toEqual({ ok: false, error: "not-a-file" });
+    }
+
+    // Swapping a validated file between pre-open confinement check and open() is caught by handle identity verification.
+    const racingFile = path.join(customDir, "race.wav");
+    const replacement = path.join(paseoHome, "swapped.wav");
+    await writeFile(racingFile, makeWav(4000));
+    await writeFile(replacement, makeWav(24000));
+    const racingNs = createNotificationSounds({
+      paseoHome,
+      beforeCustomOpen: async (target) => {
+        await rename(target, path.join(paseoHome, "old-race.wav"));
+        await rename(replacement, target);
+      },
+    });
+    expect(await racingNs.loadRef("ns:custom:race.wav")).toEqual({ ok: false, error: "not-a-file" });
+
+    // Swapping a parent directory via a junction/directory symlink between check and open is also caught.
+    const subDir = path.join(customDir, "sub");
+    const outsideDir = path.join(paseoHome, "outside-dir");
+    await mkdir(subDir, { recursive: true });
+    await mkdir(outsideDir, { recursive: true });
+    await writeFile(path.join(subDir, "clip.wav"), makeWav(5000));
+    await writeFile(path.join(outsideDir, "clip.wav"), makeWav(25000));
+    let dirLinkSupported = true;
+    const racingDirNs = createNotificationSounds({
+      paseoHome,
+      beforeCustomOpen: async () => {
+        await rename(subDir, path.join(paseoHome, "sub-backup"));
+        try {
+          await symlink(outsideDir, subDir, process.platform === "win32" ? "junction" : "dir");
+        } catch {
+          dirLinkSupported = false;
+          await rename(path.join(paseoHome, "sub-backup"), subDir);
+        }
+      },
+    });
+    const dirRaceResult = await racingDirNs.loadRef("ns:custom:sub/clip.wav");
+    if (dirLinkSupported) {
+      expect(dirRaceResult).toEqual({ ok: false, error: "not-a-file" });
     }
   });
 

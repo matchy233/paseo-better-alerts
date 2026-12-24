@@ -33,6 +33,7 @@ const EMPTY_NOTIFICATION_SOUNDS_INFO: NotificationSoundsInfo = {
   pluginEnabled: false,
   settingsFound: false,
   settingsEnabled: false,
+  hasSounds: false,
   sounds: [],
 };
 
@@ -84,8 +85,8 @@ export function createEffects(
     loadSound: (path) =>
       client.rpc(loadSoundRpc, { path }).catch(() => ({ ok: false, error: "read-failed" }) as const),
     listSystemSounds: () => client.rpc(listSystemSoundsRpc, {}).then(({ sounds }) => sounds).catch(() => []),
-    notificationSoundsInfo: () =>
-      client.rpc(notificationSoundsInfoRpc, {}).catch(() => EMPTY_NOTIFICATION_SOUNDS_INFO),
+    notificationSoundsInfo: (input) =>
+      client.rpc(notificationSoundsInfoRpc, input ?? { includeSounds: true }).catch(() => EMPTY_NOTIFICATION_SOUNDS_INFO),
     resolveNotificationSound: (input) =>
       client.rpc(resolveNotificationSoundRpc, input).catch(() => ({ status: "fallback" }) as const),
     playAudio: (input) => client.playAudio(input),

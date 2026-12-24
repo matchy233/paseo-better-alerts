@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import { lstat, open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -6,6 +7,7 @@ import {
   MAX_NOTIFICATION_SOUND_BYTES,
   type LoadSoundResult,
   type NotificationSoundsInfo,
+  type NotificationSoundsInfoInput,
   type ResolveNotificationSoundInput,
   type ResolveNotificationSoundResult,
   type SystemSound,
@@ -87,13 +89,15 @@ const NotificationSettingsValuesSchema = z.object({
 type NotificationSettingsValues = z.infer<typeof NotificationSettingsValuesSchema>;
 
 export interface NotificationSoundsService {
-  inspect(): Promise<NotificationSoundsInfo>;
+  inspect(input?: NotificationSoundsInfoInput): Promise<NotificationSoundsInfo>;
   loadRef(ref: string, volume?: number): Promise<LoadSoundResult>;
   resolve(input: ResolveNotificationSoundInput): Promise<ResolveNotificationSoundResult>;
 }
 
 export interface NotificationSoundsOptions {
   paseoHome?: string;
+  /** Test seam invoked after pre-open path checks and before open() to verify TOCTOU confinement. */
+  beforeCustomOpen?: (target: string) => Promise<void> | void;
 }
 
 export function isNotificationSoundRef(value: string): boolean {
@@ -275,21 +279,32 @@ async function resolveCustomFolder(paseoHome: string): Promise<string | null> {
   }
 }
 
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+
 function validSegment(segment: string): boolean {
-  return segment.length > 0 && segment !== "." && segment !== ".." && !segment.startsWith(".") && !/[\\/:\0]/.test(segment);
+  return (
+    segment.length > 0 &&
+    segment !== "." &&
+    segment !== ".." &&
+    !segment.startsWith(".") &&
+    !segment.endsWith(".") &&
+    !segment.endsWith(" ") &&
+    !/[\\/:\0]/.test(segment) &&
+    !WINDOWS_RESERVED_NAME.test(segment)
+  );
 }
 
 function displayFileName(fileName: string): string {
   return path.basename(fileName, path.extname(fileName)).replace(/[-_]+/g, " ").trim() || fileName;
 }
 
-async function walkCustomSounds(folder: string): Promise<SystemSound[]> {
+async function walkCustomSounds(folder: string, limit = MAX_CUSTOM_SOUNDS): Promise<SystemSound[]> {
   const sounds: SystemSound[] = [];
   async function visit(dir: string, relative: string[]): Promise<void> {
-    if (sounds.length >= MAX_CUSTOM_SOUNDS) return;
+    if (sounds.length >= limit) return;
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
-      if (sounds.length >= MAX_CUSTOM_SOUNDS || !validSegment(entry.name) || entry.isSymbolicLink()) continue;
+      if (sounds.length >= limit || !validSegment(entry.name) || entry.isSymbolicLink()) continue;
       const full = path.join(dir, entry.name);
       const nextRel = [...relative, entry.name];
       if (entry.isDirectory()) {
@@ -310,33 +325,76 @@ async function walkCustomSounds(folder: string): Promise<SystemSound[]> {
   return sounds.sort((left, right) => left.name.localeCompare(right.name));
 }
 
-async function verifyConfinedFile(folder: string, segments: readonly string[]): Promise<string | LoadSoundResult> {
+interface VerifiedConfinedFile {
+  target: string;
+  dev: bigint;
+  ino: bigint;
+}
+
+function sameFileIdentity(left: { dev: bigint; ino: bigint }, right: { dev: bigint; ino: bigint }): boolean {
+  return left.ino !== 0n && left.dev === right.dev && left.ino === right.ino;
+}
+
+async function verifyConfinedFile(
+  folder: string,
+  segments: readonly string[],
+): Promise<VerifiedConfinedFile | LoadSoundResult> {
+  const rootInfo = await lstat(folder, { bigint: true }).catch(() => null);
+  if (!rootInfo || !rootInfo.isDirectory() || rootInfo.isSymbolicLink()) return { ok: false, error: "not-a-file" };
+  const canonicalRoot = await realpath(folder).catch(() => null);
+  if (canonicalRoot !== folder) return { ok: false, error: "not-a-file" };
+
   let current = folder;
   for (const segment of segments.slice(0, -1)) {
     current = path.join(current, segment);
-    const dirInfo = await lstat(current).catch(() => null);
+    const dirInfo = await lstat(current, { bigint: true }).catch(() => null);
     if (!dirInfo) return { ok: false, error: "not-found" };
     if (!dirInfo.isDirectory() || dirInfo.isSymbolicLink()) return { ok: false, error: "not-a-file" };
   }
   const target = path.join(current, segments[segments.length - 1]);
-  const fileInfo = await lstat(target).catch(() => null);
+  const fileInfo = await lstat(target, { bigint: true }).catch(() => null);
   if (!fileInfo) return { ok: false, error: "not-found" };
   if (!fileInfo.isFile() || fileInfo.isSymbolicLink()) return { ok: false, error: "not-a-file" };
-  if (fileInfo.size > MAX_NOTIFICATION_SOUND_BYTES) return { ok: false, error: "too-large" };
+  if (fileInfo.size > BigInt(MAX_NOTIFICATION_SOUND_BYTES)) return { ok: false, error: "too-large" };
 
   const canonicalTarget = await realpath(target).catch(() => null);
   if (!canonicalTarget) return { ok: false, error: "not-a-file" };
   const rel = path.relative(folder, canonicalTarget);
-  return !rel || rel.startsWith("..") || path.isAbsolute(rel) ? { ok: false, error: "not-a-file" } : canonicalTarget;
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return { ok: false, error: "not-a-file" };
+  return { target: canonicalTarget, dev: fileInfo.dev, ino: fileInfo.ino };
 }
 
-async function readBoundedBytes(filePath: string): Promise<Buffer | LoadSoundResult> {
-  const handle = await open(filePath, "r").catch(() => null);
-  if (!handle) return { ok: false, error: "read-failed" };
+function openFailure(error: unknown): LoadSoundResult {
+  const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  if (code === "ELOOP") return { ok: false, error: "not-a-file" };
+  if (code === "ENOENT") return { ok: false, error: "not-found" };
+  return { ok: false, error: "read-failed" };
+}
+
+async function readConfinedHandle(
+  folder: string,
+  segments: readonly string[],
+  expected: VerifiedConfinedFile,
+  beforeCustomOpen?: (target: string) => Promise<void> | void,
+): Promise<Buffer | LoadSoundResult> {
+  await beforeCustomOpen?.(expected.target);
+  // O_NOFOLLOW refuses symlink leaves atomically on POSIX; O_NONBLOCK prevents blocking on swapped FIFOs.
+  const openFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  let handle;
   try {
-    const statAfter = await handle.stat();
-    if (!statAfter.isFile() || statAfter.size > MAX_NOTIFICATION_SOUND_BYTES) return { ok: false, error: "too-large" };
-    const buf = Buffer.alloc(statAfter.size + 1);
+    handle = await open(expected.target, openFlags);
+  } catch (error) {
+    return openFailure(error);
+  }
+  try {
+    const statAfter = await handle.stat({ bigint: true });
+    if (!statAfter.isFile()) return { ok: false, error: "not-a-file" };
+    if (statAfter.size > BigInt(MAX_NOTIFICATION_SOUND_BYTES)) return { ok: false, error: "too-large" };
+    // Verify the open handle still matches the pre-open identity and re-walk while the handle pins its inode.
+    if (!sameFileIdentity(statAfter, expected)) return { ok: false, error: "not-a-file" };
+    const post = await verifyConfinedFile(folder, segments);
+    if ("ok" in post || !sameFileIdentity(post, statAfter)) return { ok: false, error: "not-a-file" };
+    const buf = Buffer.alloc(Number(statAfter.size) + 1);
     let offset = 0;
     while (offset < buf.length) {
       const { bytesRead } = await handle.read(buf, offset, buf.length - offset, offset);
@@ -351,7 +409,11 @@ async function readBoundedBytes(filePath: string): Promise<Buffer | LoadSoundRes
   }
 }
 
-async function readConfinedCustomAudio(folder: string, id: string): Promise<LoadSoundResult | { bytes: Buffer; ext: string }> {
+async function readConfinedCustomAudio(
+  folder: string,
+  id: string,
+  beforeCustomOpen?: (target: string) => Promise<void> | void,
+): Promise<LoadSoundResult | { bytes: Buffer; ext: string }> {
   const segments = id.split("/");
   if (segments.length === 0 || segments.length > MAX_CUSTOM_DEPTH + 1 || !segments.every(validSegment)) {
     return { ok: false, error: "not-found" };
@@ -359,8 +421,8 @@ async function readConfinedCustomAudio(folder: string, id: string): Promise<Load
   const ext = path.extname(segments[segments.length - 1]).toLowerCase();
   if (!isSupportedNotificationAudioExt(ext)) return { ok: false, error: "unsupported-type" };
   const verified = await verifyConfinedFile(folder, segments);
-  if (typeof verified !== "string") return verified;
-  const bytes = await readBoundedBytes(verified);
+  if ("ok" in verified) return verified;
+  const bytes = await readConfinedHandle(folder, segments, verified, beforeCustomOpen);
   return Buffer.isBuffer(bytes) ? { bytes, ext } : bytes;
 }
 
@@ -470,7 +532,7 @@ class NotificationSounds implements NotificationSoundsService {
   private async loadCustom(id: string, volume: number): Promise<LoadSoundResult> {
     const folder = await resolveCustomFolder(this.home());
     if (!folder) return { ok: false, error: "not-found" };
-    const read = await readConfinedCustomAudio(folder, id);
+    const read = await readConfinedCustomAudio(folder, id, this.options.beforeCustomOpen);
     if ("ok" in read) return read;
     const mimeType = detectNotificationAudioMime(read.ext, read.bytes);
     if (!mimeType) return { ok: false, error: "invalid-audio" };
@@ -491,7 +553,8 @@ class NotificationSounds implements NotificationSoundsService {
     return ref.startsWith(NS_PREFIX) ? this.loadRawRef(ref.slice(NS_PREFIX.length), volume) : { ok: false, error: "not-found" };
   }
 
-  async inspect(): Promise<NotificationSoundsInfo> {
+  async inspect(input?: NotificationSoundsInfoInput): Promise<NotificationSoundsInfo> {
+    const includeSounds = input?.includeSounds ?? true;
     const paseoHome = this.home();
     const [install, customFolder, settings] = await Promise.all([
       this.findInstall(),
@@ -499,27 +562,33 @@ class NotificationSounds implements NotificationSoundsService {
       readNotificationSettings(paseoHome),
     ]);
     const [bundled, custom] = await Promise.all([
-      install ? this.readBundledCatalog(install.dir) : Promise.resolve([]),
-      customFolder ? walkCustomSounds(customFolder) : Promise.resolve([]),
+      install && includeSounds ? this.readBundledCatalog(install.dir) : Promise.resolve([]),
+      customFolder ? walkCustomSounds(customFolder, includeSounds ? MAX_CUSTOM_SOUNDS : 1) : Promise.resolve([]),
     ]);
-    const bundledOptions: SystemSound[] = bundled.map((entry) => ({
-      name: `Notification sounds · ${entry.section}: ${entry.label}`,
-      path: `${NS_BUNDLED_PREFIX}${entry.id}`,
-    }));
-    const classicOptions: SystemSound[] = install
-      ? CLASSIC_SOUNDS.map((entry) => ({
-          name: `Notification sounds · Classic: ${entry.label}`,
-          path: `${NS_BUILTIN_PREFIX}${entry.id}`,
-        }))
-      : [];
-    const sounds = [...custom, ...bundledOptions, ...classicOptions];
     const pluginInstalled = install !== null;
+    const hasSounds = pluginInstalled || custom.length > 0;
+    const sounds: SystemSound[] = includeSounds
+      ? [
+          ...custom,
+          ...bundled.map((entry) => ({
+            name: `Notification sounds · ${entry.section}: ${entry.label}`,
+            path: `${NS_BUNDLED_PREFIX}${entry.id}`,
+          })),
+          ...(pluginInstalled
+            ? CLASSIC_SOUNDS.map((entry) => ({
+                name: `Notification sounds · Classic: ${entry.label}`,
+                path: `${NS_BUILTIN_PREFIX}${entry.id}`,
+              }))
+            : []),
+        ]
+      : [];
     return {
-      available: pluginInstalled || custom.length > 0 || settings.found,
+      available: hasSounds || settings.found,
       pluginInstalled,
       pluginEnabled: install?.enabled ?? false,
       settingsFound: settings.found,
       settingsEnabled: settings.found ? settings.values.enabled : pluginInstalled,
+      hasSounds,
       sounds,
     };
   }
@@ -529,7 +598,7 @@ class NotificationSounds implements NotificationSoundsService {
     if (!mapped) return { status: "fallback" };
     const [install, settings] = await Promise.all([this.findInstall(), readNotificationSettings(this.home())]);
     if (!install && !settings.found) return { status: "fallback" };
-    if (settings.values.volume <= 0) return { status: "silent" };
+    if (input.projectLookupFailed || settings.values.volume <= 0) return { status: "silent" };
     const ref = resolveMappedSoundRef(settings.values, mapped, input.provider, input.projectId);
     if (ref === "none") return { status: "silent" };
     const loaded = await this.loadRawRef(ref, settings.values.volume);

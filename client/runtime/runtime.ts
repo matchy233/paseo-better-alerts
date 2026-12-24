@@ -5,7 +5,8 @@ import {
 } from "./attention";
 import { chimeBase64 } from "./chimes";
 import type {
-  FloatingFailure, LoadSoundResult, NotificationSoundsInfo, ResolveNotificationSoundResult, SoundError, SystemSound,
+  FloatingFailure, LoadSoundResult, NotificationSoundsInfo, NotificationSoundsInfoInput, ResolveNotificationSoundResult,
+  SoundError, SystemSound,
 } from "../../shared/contracts";
 import { toCssFontFamily } from "../../shared/font";
 import { createFloatingSession, type FloatingSession } from "./floating-session";
@@ -37,7 +38,7 @@ export interface AlertsRuntime {
   syncRole(): void;
   showFloatingHere(request: FloatingRequest): Promise<FloatingFailure | null>;
   listSystemSounds(): Promise<SystemSound[]>;
-  notificationSoundsInfo(): Promise<NotificationSoundsInfo>;
+  notificationSoundsInfo(input?: NotificationSoundsInfoInput): Promise<NotificationSoundsInfo>;
   testSound(kind: AlertKind, soundPath: string): Promise<SoundOutcome>;
   testEventSound(kind: AlertKind, soundPath: string, soundSource: SoundSource): Promise<SoundOutcome>;
   testToast(): Promise<TestOutcome>;
@@ -54,6 +55,7 @@ const EMPTY_NOTIFICATION_SOUNDS_INFO: NotificationSoundsInfo = {
   pluginEnabled: false,
   settingsFound: false,
   settingsEnabled: false,
+  hasSounds: false,
   sounds: [],
 };
 const FLOATING_PLATFORMS: ReadonlySet<string | null> = new Set(["win32", "darwin"]);
@@ -228,23 +230,48 @@ class Runtime {
     };
   }
 
-  private async projectId(input: { host: HostSummary; workspaceId: WorkspaceId | null; settings: AlertSettings }): Promise<ProjectId | null> {
-    const { host, workspaceId, settings } = input;
-    if (
-      workspaceId === null ||
-      (Object.keys(settings.projectRules).length === 0 && settings.soundSource !== "notification-sounds")
-    ) {
-      return null;
+  private async resolveProject(input: {
+    host: HostSummary;
+    signal: AlertSignal;
+    agent: AgentInfo | null;
+    workspaceId: WorkspaceId | null;
+    settings: AlertSettings;
+  }): Promise<{ projectId: ProjectId | null; projectLookupFailed: boolean }> {
+    const { host, signal, agent, workspaceId, settings } = input;
+    const needsProject =
+      Object.keys(settings.projectRules).length > 0 || settings.soundSource === "notification-sounds";
+    if (!needsProject) return { projectId: null, projectLookupFailed: false };
+    if (signal.source === "agent" && agent === null) {
+      return { projectId: null, projectLookupFailed: true };
     }
-    return this.observer.projectId(host.hostId, workspaceId);
+    if (workspaceId !== null) {
+      const lookup = await this.observer.projectId(host.hostId, workspaceId);
+      return lookup.ok
+        ? { projectId: lookup.projectId, projectLookupFailed: false }
+        : { projectId: null, projectLookupFailed: true };
+    }
+    if (signal.source === "agent") {
+      if (!agent?.cwd) return { projectId: null, projectLookupFailed: true };
+      const lookup = await this.observer.projectIdForCwd(host.hostId, agent.cwd);
+      return lookup.ok
+        ? { projectId: lookup.projectId, projectLookupFailed: false }
+        : { projectId: null, projectLookupFailed: true };
+    }
+    return { projectId: null, projectLookupFailed: false };
   }
 
   private async alertSource(input: {
     host: HostSummary; signal: AlertSignal; agent: AgentInfo | null; settings: AlertSettings;
-  }): Promise<AlertSource> {
+  }): Promise<{ source: AlertSource; projectLookupFailed: boolean }> {
     const { host, signal, agent, settings } = input;
-    const projectId = await this.projectId({ host, workspaceId: signalWorkspaceId(signal, agent?.workspaceId ?? null), settings });
-    return { provider: agent?.provider ?? null, projectId, subagent: agent?.subagent ?? false };
+    const workspaceId = signalWorkspaceId(signal, agent?.workspaceId ?? null);
+    const { projectId, projectLookupFailed } = await this.resolveProject({
+      host, signal, agent, workspaceId, settings,
+    });
+    return {
+      source: { provider: agent?.provider ?? null, projectId, subagent: agent?.subagent ?? false },
+      projectLookupFailed,
+    };
   }
 
   private agentInfo(host: HostSummary, signal: AlertSignal): Promise<AgentInfo | null> {
@@ -253,7 +280,7 @@ class Runtime {
 
   private async resolveNotificationSound(
     kind: AlertKind,
-    source: Pick<AlertSource, "provider" | "projectId">,
+    source: Pick<AlertSource, "provider" | "projectId"> & { projectLookupFailed?: boolean },
   ): Promise<ResolveNotificationSoundResult> {
     if (!this.deps.resolveNotificationSound) return { status: "fallback" };
     try {
@@ -261,6 +288,7 @@ class Runtime {
         kind,
         provider: source.provider,
         projectId: source.projectId,
+        ...(source.projectLookupFailed ? { projectLookupFailed: true } : {}),
       });
     } catch {
       return { status: "fallback" };
@@ -271,7 +299,7 @@ class Runtime {
     kind: AlertKind,
     path: string,
     soundSource: SoundSource,
-    source: Pick<AlertSource, "provider" | "projectId">,
+    source: Pick<AlertSource, "provider" | "projectId"> & { projectLookupFailed?: boolean },
   ): Promise<SoundOutcome> {
     if (this.lifetime.signal.aborted) return { played: "none", fileError: null, playerError: null };
     if (soundSource === "notification-sounds") {
@@ -299,17 +327,23 @@ class Runtime {
     return this.playEventSound(kind, path, soundSource, { provider: null, projectId: null });
   }
 
-  notificationSoundsInfo(): Promise<NotificationSoundsInfo> {
+  notificationSoundsInfo(input?: NotificationSoundsInfoInput): Promise<NotificationSoundsInfo> {
     if (!this.deps.notificationSoundsInfo) return Promise.resolve(EMPTY_NOTIFICATION_SOUNDS_INFO);
-    return this.deps.notificationSoundsInfo().catch(() => EMPTY_NOTIFICATION_SOUNDS_INFO);
+    return this.deps.notificationSoundsInfo(input).catch(() => EMPTY_NOTIFICATION_SOUNDS_INFO);
   }
 
   private async plan(input: { host: HostSummary; signal: AlertSignal; settings: AlertSettings }) {
     const { host, signal, settings } = input;
     const agent = await this.agentInfo(host, signal);
     const kind = signalKind(signal, agent?.permissionKind ?? null);
-    const source = await this.alertSource({ host, signal, agent, settings });
-    return { agent, kind, source, plan: planAlert(settings, kind, this.planContext({ host, signal, source })) };
+    const { source, projectLookupFailed } = await this.alertSource({ host, signal, agent, settings });
+    return {
+      agent,
+      kind,
+      source,
+      projectLookupFailed,
+      plan: planAlert(settings, kind, this.planContext({ host, signal, source })),
+    };
   }
 
   private async deliver(host: HostSummary, signal: AlertSignal): Promise<void> {
@@ -322,9 +356,11 @@ class Runtime {
         eventKey: signalEventKey(host.hostId, signal),
       })) || !this.leading()) return;
       if (settings.muted || settings.mode === "off") return;
-      const { agent, kind, source, plan } = await this.plan({ host, signal, settings });
+      const { agent, kind, source, projectLookupFailed, plan } = await this.plan({ host, signal, settings });
       if (!this.leading() || isSilentPlan(plan)) return;
-      if (plan.sound !== null) void this.playEventSound(kind, plan.sound, settings.soundSource, source).catch(() => {});
+      if (plan.sound !== null) {
+        void this.playEventSound(kind, plan.sound, settings.soundSource, { ...source, projectLookupFailed }).catch(() => {});
+      }
       await this.deliverCard({ host, signal, agent, kind, settings, surface: plan.visual });
     } catch {}
   }

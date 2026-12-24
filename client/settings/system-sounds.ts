@@ -28,7 +28,7 @@ export function useNotificationSoundsInfo(runtime: Pick<AlertsRuntime, "notifica
   const [info, setInfo] = useState<NotificationSoundsInfo | null>(null);
   useEffect(() => {
     let active = true;
-    void runtime.notificationSoundsInfo().then((found) => active && setInfo(found));
+    void runtime.notificationSoundsInfo({ includeSounds: false }).then((found) => active && setInfo(found));
     return () => {
       active = false;
     };
@@ -42,9 +42,11 @@ export function useAvailableSounds(
   const [sounds, setSounds] = useState<SystemSound[]>([]);
   useEffect(() => {
     let active = true;
-    void Promise.all([runtime.listSystemSounds(), runtime.notificationSoundsInfo()]).then(([system, ns]) => {
-      if (active) setSounds([...system, ...ns.sounds]);
-    });
+    void Promise.all([runtime.listSystemSounds(), runtime.notificationSoundsInfo({ includeSounds: true })]).then(
+      ([system, ns]) => {
+        if (active) setSounds([...system, ...ns.sounds]);
+      },
+    );
     return () => {
       active = false;
     };
