@@ -176,7 +176,7 @@ The **Providers** and **Projects** tabs list the agent providers and projects on
 
 If you use Paseo Desktop on several computers, install Better alerts on each computer's daemon, at the same version. The copies then work as one:
 
-- **One copy sends the alerts.** In every window, the copies pick the same one automatically; you cannot choose it. Each event still alerts once, in the window used most recently (see [Limits](#limits)). Elsewhere in this README, *the plugin host* means the host whose copy sends the alerts.
+- **One copy coordinates alerts.** Windows connected to the same set of copies automatically choose the same *plugin host*. It picks a window for each event, even when the event comes from a different host.
 - **Floating cards follow you.** The sending copy asks its own daemon to draw the card, then the other copies' daemons, so the card appears on the Windows or macOS machine where the alerting window is. If no daemon on that machine runs Better alerts, the card appears inside the app instead.
 - **One set of settings.** The sending copy's settings apply. Its settings page starts with **⭐ Alerts in this window are sent from this host**. On the other hosts the page shows **📨 Alerts in this window run from another host** and an **Open active settings** button instead of the settings. The other copies copy the active settings every few seconds, so a copy that takes over alerts the same way. The **Alerts** row and **Toggle mute alerts** always change the active settings.
 - **Automatic takeover.** When the sending host's daemon disconnects, or Better alerts is turned off there, another copy takes over within seconds.
@@ -186,32 +186,25 @@ If the copies cannot agree, each one alerts on its own: an alert may arrive twic
 
 ## How election works
 
-Better alerts runs a two-stage election so every event alerts at most once, on the computer you are actually using, even when several Paseo daemons and several desktop or browser windows are connected at the same time:
+**Each window picks a host. That host picks one window per event.** When you switch computers, the next alert follows you. The plugin host stays the same.
 
-1. **Host copy election (daemon leader):** each daemon running Better alerts sends a deterministic rank key (a short hash of its machine name, platform, and home folder). Every window picks the copy with the lowest key as the **plugin host**; other copies stay on standby and sync its settings every few seconds.
-2. **Window election (active window + optional idle timeout):** every window reports which hosts it is connected to, along with its recent activity. In Paseo Desktop, this uses OS-wide system idle time (refreshed every 5 seconds and again right before each election) so typing or moving the mouse in another app still marks that computer as active; browser windows report clicks, keypresses, and focus. When an event fires on host `H`, the plugin host picks the most recently active window connected to `H` (or the longest-connected window if none has activity yet). If **Pause when idle** is set and every eligible window has been idle at least that long, the election returns `false` so desktop alerts pause and Paseo's mobile push can take over.
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/host-roundtable.svg#still">
+  <img src="docs/host-roundtable.svg" alt="Paseo host roundtable. Host B coordinates alerts for questions from Host A. Only the laptop alerts at first, then only the desktop. When B goes offline, C takes over.">
+</picture>
 
-```mermaid
-flowchart TD
-  Event["Agent or terminal event on host H"] --> HostElect{"Host copy election\n(lowest daemon rank key)"}
-  HostElect -- "Standby copy" --> Sync["Stay idle & sync settings\nfrom active plugin host"]
-  HostElect -- "Active plugin host\n(or no rank key -> fail open)" --> IdleSync["Refresh OS system idle time\n& report relative idleMs"]
-  IdleSync --> WinElect{"Window election on plugin host\n(most recently active window\nconnected to host H)"}
-  WinElect -- "Another window won" --> SkipOther["Stay silent in this window"]
-  WinElect -- "This window won" --> TimeoutCheck{"Pause when idle enabled\nand winner idle >= timeout?"}
-  TimeoutCheck -- "Yes" --> YieldMobile["Pause desktop/browser alert\n(Paseo mobile push can take over)"]
-  TimeoutCheck -- "No (or timeout Off)" --> Rules["Apply mute, alert style, event toggle,\nfocused-agent skip, subagent toggle,\nproject -> provider -> event rules"]
-  Rules -- "Suppressed" --> DoneSilent["No sound, no visual"]
-  Rules -- "Allowed" --> Sound["Play custom / system sound\nor built-in chime (if enabled)"]
-  Rules --> FocusCheck{"Window focused?"}
-  FocusCheck -- "Yes" --> InApp["Show in-app card"]
-  FocusCheck -- "No" --> BgMode{"When window is in background"}
-  BgMode -- "Floating cards" --> FloatTry["Ask local or peer daemon helper\n(System default: top-right macOS,\nbottom-right Windows/Linux)"]
-  FloatTry -- "Unavailable" --> InApp
-  BgMode -- "System notifications" --> SysNotif["Send silent OS notification\n(joins OS queue; custom sound still plays)"]
-  SysNotif -- "Denied or unsupported" --> InApp
-  BgMode -- "In-app only" --> InApp
-```
+**Why Host B?** Each daemon supplies a stable key. Both windows sort the same three keys, and B has the lowest. If B disconnects, C is next in line.
+
+**Why the laptop?** Both windows are connected to Host A, where the question came from. You used the laptop last, so B picks it. Only that window applies your [alert rules](#provider-and-project-rules). If you muted alerts, the desktop stays quiet too.
+
+<details>
+<summary>How activity, ties and idle time affect the choice</summary>
+
+- Only windows connected to the event's host compete. **Pause when idle** (off by default) excludes windows that have reached the timeout. If all of them time out, no desktop or browser window alerts. Paseo handles [phone notifications](#turn-off-paseos-own-notifications) separately.
+- Activity in the last 15 seconds takes priority. Paseo Desktop checks system activity every five seconds and before each election, so typing in another app counts. Browsers track focus, clicks and keypresses in the Paseo tab.
+- Among windows with the same activity status, the one you used most recently in Paseo wins. If still tied and neither is active, more recent system activity wins. The window that connected first breaks any remaining tie.
+
+</details>
 
 ## Turn off Paseo's own notifications
 
@@ -227,7 +220,7 @@ Paseo saves these switches per device. Leave them on in the phone app: Better al
 
 ## Limits
 
-- **One window alerts per event.** Of all browser and desktop windows connected to the plugin host, the one used most recently alerts, or the one connected longest if none was used. In Paseo Desktop, activity tracks OS-wide keyboard and mouse idle time (updated every 5 seconds and before each alert), so working in another app on that computer still counts as active; in browsers, activity tracks switching to, clicking, or typing in the tab. When the winning window closes, another takes over, also after the plugin host restarts. If **Pause when idle** is set and every connected window has been idle at least that long, desktop and browser alerts pause until activity resumes. Test buttons always act in the window where you press them.
+- **One window alerts per event.** When the chosen window closes, another can win the [next election](#how-election-works). Test buttons always act in the window where you press them.
 - **Browsers need one click first.** A browser tab plays sounds only after you have interacted with the page once. Pressing **Test sound** counts.
 - **One alert per pending permission.** Further permission requests while one is pending leave that alert unchanged.
 - **Terminals on screen still alert.** Paseo does not tell plugins which terminal has focus. Skipping the focused agent only applies to agents on hosts that run Better alerts.

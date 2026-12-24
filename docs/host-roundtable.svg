@@ -1,0 +1,283 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 620" width="900" height="620"
+     id="still" role="img" aria-labelledby="title desc">
+  <title id="title">How Better alerts picks a Paseo host and a window</title>
+  <desc id="desc">Both windows choose Host B because it ranks first. An agent on Host A asks a question.
+    Only the laptop alerts. After you switch to the desktop, the next question appears there.
+    When B disconnects, Host C takes over.</desc>
+  <style>
+    text { text-anchor: middle; font: 600 24px "Segoe UI", system-ui, sans-serif; fill: #f3f7f6 }
+    .rank { font-size: 20px; font-weight: 500; fill: #b6c4c1 }
+    .headline { font-size: 31px; font-weight: 700; letter-spacing: -.6px }
+    .detail { font-size: 24px; font-weight: 400; fill: #c3cecb }
+    .track { stroke: #42514e; stroke-width: 2; fill: none }
+    .route { stroke-width: 4; stroke-linecap: round; fill: none }
+    .packet { stroke-dasharray: 21 120; opacity: 0 }
+    .steps { stroke: #67de90; stroke-width: 5; stroke-linecap: round; display: none }
+    #still:target .motion, #still:target .scene { animation: none }
+    #still:target .steps { display: none }
+    @media (prefers-reduced-motion: no-preference) {
+      .steps { display: inline }
+      .motion { animation: var(--effect) 20s ease-in-out infinite }
+      .packet { animation-timing-function: linear }
+      .scene { animation: scene 20s ease-in-out infinite }
+      .two { animation-delay: -16s }
+      .three { animation-delay: -12s }
+      .four { animation-delay: -8s }
+      .five { animation-delay: -4s }
+      @keyframes scene {
+        0%, 18%, 100% { opacity: 1 }
+        19%, 99% { opacity: 0 }
+      }
+      @keyframes leader {
+        0%, 3%, 83%, 100% { opacity: 0 }
+        7%, 81% { opacity: 1 }
+      }
+      @keyframes offline {
+        0%, 81%, 100% { opacity: 0 }
+        84%, 97% { opacity: 1 }
+      }
+      @keyframes dim {
+        0%, 81%, 100% { opacity: 1 }
+        84%, 97% { opacity: .32 }
+      }
+      @keyframes takeover {
+        0%, 84%, 99%, 100% { opacity: 0 }
+        87%, 97% { opacity: 1 }
+      }
+      @keyframes question {
+        0%, 20%, 58%, 62%, 81%, 100% { opacity: 0; transform: translateY(7px) }
+        22%, 56%, 64%, 79% { opacity: 1; transform: translateY(0) }
+      }
+      @keyframes source {
+        0%, 21%, 62% { stroke-dashoffset: 100; opacity: 0 }
+        22%, 63% { opacity: 1 }
+        26%, 55%, 66%, 79% { stroke-dashoffset: 0; opacity: 1 }
+        58%, 81%, 100% { stroke-dashoffset: 0; opacity: 0 }
+      }
+      @keyframes ask {
+        0%, 26%, 65% { stroke-dashoffset: 22; opacity: 0 }
+        27%, 35%, 66%, 68% { opacity: 1 }
+        36%, 69%, 100% { stroke-dashoffset: -100; opacity: 0 }
+      }
+      @keyframes toLaptop {
+        0%, 36% { stroke-dashoffset: 22; opacity: 0 }
+        37%, 42% { opacity: 1 }
+        43%, 100% { stroke-dashoffset: -100; opacity: 0 }
+      }
+      @keyframes toDesktop {
+        0%, 69% { stroke-dashoffset: 22; opacity: 0 }
+        70%, 72% { opacity: 1 }
+        73%, 100% { stroke-dashoffset: -100; opacity: 0 }
+      }
+      @keyframes laptop {
+        0%, 40%, 59%, 100% { opacity: 0 }
+        43%, 57% { opacity: 1 }
+      }
+      @keyframes desktop {
+        0%, 70%, 81%, 100% { opacity: 0 }
+        72%, 79% { opacity: 1 }
+      }
+      @keyframes firstAlert {
+        0%, 43%, 59%, 100% { opacity: 0; transform: translateY(-10px) }
+        45%, 57% { opacity: 1; transform: translateY(0) }
+      }
+      @keyframes nextAlert {
+        0%, 70%, 81%, 100% { opacity: 0; transform: translateY(-10px) }
+        72%, 79% { opacity: 1; transform: translateY(0) }
+      }
+      @keyframes cursor {
+        0%, 29%, 80%, 100% { opacity: 0 }
+        32%, 78% { opacity: 1 }
+        0%, 58% { transform: translate(315px, 394px) }
+        63%, 100% { transform: translate(643px, 394px) }
+      }
+    }
+  </style>
+  <defs>
+    <radialGradient id="back">
+      <stop stop-color="#20352d"/>
+      <stop offset="1" stop-color="#0d1111"/>
+    </radialGradient>
+    <linearGradient id="felt" x2="0" y2="1">
+      <stop stop-color="#21332c"/>
+      <stop offset="1" stop-color="#15221f"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#60716e"/>
+      <stop offset=".55" stop-color="#2b3534"/>
+      <stop offset="1" stop-color="#43514e"/>
+    </linearGradient>
+    <linearGradient id="steel" x2="0" y2="1">
+      <stop stop-color="#71807f"/>
+      <stop offset="1" stop-color="#384442"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="currentColor" stop-opacity=".45"/>
+      <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1" fill="#afcec2" opacity=".10"/>
+    </pattern>
+    <g id="rack">
+      <rect x="-43" y="-11" width="86" height="24" rx="7" fill="#111918" stroke="#82908e"/>
+      <rect x="-40" y="-9" width="80" height="18" rx="5" fill="#303b3b"/>
+      <path d="M-31 0h23" stroke="#121918" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="20" r="3" fill="#96aba4"/>
+      <circle cx="31" r="3" fill="#6ce594"/>
+    </g>
+    <g id="host">
+      <ellipse rx="62" ry="19" fill="#070c0b" opacity=".75"/>
+      <path d="M-43-16v-32l9-16q2-4 8-4h52q6 0 8 4l9 16v32Z" fill="url(#steel)" stroke="#99a5a2"/>
+      <use href="#rack" y="-10"/>
+      <use href="#rack" y="-38"/>
+      <path d="M-18-58h36" stroke="#879593" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g id="leader">
+      <ellipse rx="114" ry="80" cy="-24" fill="url(#halo)" color="#b5a0ff"/>
+      <ellipse rx="63" ry="20" stroke="#bba6ff" stroke-width="3" fill="#241e36"/>
+      <use href="#host"/>
+      <g transform="translate(49 -52)">
+        <circle r="23" fill="#c9baff" stroke="#151326" stroke-width="3"/>
+        <path d="M-13-7 -6-2 0-11 6-2 13-7 10 6H-10Z M-9 9H9" stroke="#2a1e50"
+              fill="#2a1e50" stroke-linecap="round" stroke-width="2"/>
+      </g>
+    </g>
+    <g id="question">
+      <circle r="20" fill="#ffc262" stroke="#191711" stroke-width="3"/>
+      <path d="M-6-5a6 5.5 0 1 1 10 4Q0 1 0 4" fill="none" stroke="#3c2a0b" stroke-width="3.5" stroke-linecap="round"/>
+      <circle cy="10" r="2" fill="#3c2a0b"/>
+    </g>
+    <g id="screen">
+      <rect x="-73" y="-46" width="146" height="92" rx="9" fill="#0c1110" stroke="#8e9a99" stroke-width="2"/>
+      <rect x="-67" y="-40" width="134" height="80" rx="4" fill="#273331"/>
+      <path d="M-66-24H66 M-27-24V39" stroke="#41504c" stroke-width="1.5"/>
+      <path d="M-57-32h.1m8 0h.1m8 0h.1" stroke="#9ba8a5" stroke-width="4" stroke-linecap="round"/>
+      <path d="M-57-12h20M-57 0h15M-57 12h21M-57 24h12M-15-12h39M-15 0h60M-15 12h31" stroke="#61706e"
+            stroke-width="4" stroke-linecap="round"/>
+    </g>
+    <g id="selected">
+      <rect x="-73" y="-46" width="146" height="92" rx="9" fill="#35c264" fill-opacity=".08"
+            stroke="#61eb96" stroke-width="3"/>
+    </g>
+    <g id="alert">
+      <rect x="-84" y="-39" width="168" height="58" rx="11" fill="#0c100e" opacity=".65"/>
+      <rect x="-84" y="-44" width="168" height="58" rx="11" fill="#f4faf6"/>
+      <g transform="translate(-55 -15) scale(.83)"><use href="#question" stroke="none"/></g>
+      <text x="22" y="-8" style="font-size:21px;fill:#14251b;font-weight:700">Question</text>
+      <path d="M-96-30l-9-5M-98-15h-11M96-30l9-5M98-15h11" stroke="#61eb96" stroke-width="4" stroke-linecap="round"/>
+    </g>
+    <path id="left" d="M286 342 450 261V151" pathLength="100"/>
+    <path id="right" d="M614 342 450 261V151" pathLength="100"/>
+    <path id="selectLeft" d="M450 151V261L286 342" pathLength="100"/>
+    <path id="selectRight" d="M450 151V261L614 342" pathLength="100"/>
+  </defs>
+
+  <rect width="900" height="620" rx="22" fill="#0d1111"/>
+  <rect width="900" height="488" rx="22" fill="url(#back)"/>
+  <rect width="900" height="488" rx="22" fill="url(#dots)"/>
+  <ellipse cx="450" cy="271" rx="292" ry="141" fill="#080c0b" stroke="#36443f" stroke-width="2"/>
+  <ellipse cx="450" cy="260" rx="292" ry="141" fill="url(#rim)" stroke="#7a8984" stroke-width="1.5"/>
+  <ellipse cx="450" cy="260" rx="277" ry="130" fill="url(#felt)" stroke="#101916" stroke-width="3"/>
+  <ellipse cx="450" cy="260" rx="257" ry="120" fill="none" stroke="#799489" stroke-dasharray="3 9" opacity=".55"/>
+  <path d="M170 261H730" class="track"/>
+  <use href="#left" class="track"/>
+  <use href="#right" class="track"/>
+  <path d="M216 261H399" pathLength="100" stroke-dasharray="100 100" stroke="#ffc262"
+        class="route motion" style="--effect:source"/>
+  <g class="route" stroke="#cebfff">
+    <use href="#left" class="motion packet" style="--effect:ask"/>
+    <use href="#right" class="motion packet" style="--effect:ask"/>
+  </g>
+  <g class="route" stroke="#60e596">
+    <use href="#selectLeft" class="motion" style="--effect:laptop"/>
+    <use href="#selectRight" opacity="0" class="motion" style="--effect:desktop"/>
+    <use href="#selectLeft" class="motion packet" style="--effect:toLaptop"/>
+    <use href="#selectRight" class="motion packet" style="--effect:toDesktop"/>
+  </g>
+  <g transform="translate(450 261)">
+    <circle r="51" fill="#121b18" stroke="#495e56" stroke-width="2"/>
+    <circle r="43" fill="#0f1514" stroke="#23362f" stroke-width="2"/>
+    <g transform="scale(.4) translate(-128 -128)">
+      <path fill="#fafafa" fill-rule="evenodd" d="M74 116a54 54 0 0 1 108 0v30.6c0 18 10.8 25.2 25.2 30.6a10.8 10.8 0 0 1-10.8 10.8h-43.2v-30.6a25.2 25.2 0 0 0-50.4 0V188H59.6a10.8 10.8 0 0 1-10.8-10.8C63.2 171.8 74 164.6 74 146.6ZM110 110.6V98a18 18 0 0 1 36 0v12.6Z"/>
+      <circle cx="128" cy="171.8" r="11.7" fill="#35c264"/>
+    </g>
+  </g>
+
+  <g transform="translate(170 261)">
+    <text y="-104">Host A</text>
+    <text class="rank" y="-78">Rank 3</text>
+    <use href="#host"/>
+    <g class="motion" style="--effect:question">
+      <use href="#question" x="49" y="-52"/>
+    </g>
+  </g>
+  <g transform="translate(450 145)">
+    <text y="-109">Host B</text>
+    <g class="motion" style="--effect:dim">
+      <text class="rank" y="-83">Rank 1</text>
+      <use href="#host"/>
+    </g>
+    <use href="#leader" class="motion" style="--effect:leader"/>
+    <g class="motion" style="--effect:offline" opacity="0">
+      <path d="M-40-91H40" stroke="#0f1514" stroke-width="26"/>
+      <text class="rank" y="-84">Offline</text>
+    </g>
+  </g>
+  <g transform="translate(730 261)">
+    <text y="-104">Host C</text>
+    <text class="rank" y="-78">Rank 2</text>
+    <use href="#host"/>
+    <use href="#leader" class="motion" style="--effect:takeover" opacity="0"/>
+  </g>
+
+  <g transform="translate(286 369)">
+    <ellipse rx="144" ry="86" fill="url(#halo)" color="#35c264" class="motion" style="--effect:laptop"/>
+    <use href="#screen"/>
+    <path d="M-74 43H74L92 54H-92Z" fill="url(#steel)" stroke="#8e9a99"/>
+    <path d="M-93 54H93L87 60H-87Z" fill="#76817f"/>
+    <path d="M-17 54H17" stroke="#36413f" stroke-width="3" stroke-linecap="round"/>
+    <use href="#selected" class="motion" style="--effect:laptop"/>
+    <use href="#alert" class="motion" style="--effect:firstAlert"/>
+    <text y="94">Laptop</text>
+  </g>
+  <g transform="translate(614 369)">
+    <ellipse rx="144" ry="86" fill="url(#halo)" color="#35c264" opacity="0" class="motion" style="--effect:desktop"/>
+    <path d="M-13 40H13L15 55H-15Z" fill="url(#steel)"/>
+    <rect x="-36" y="55" width="72" height="5" rx="2.5" fill="#8e9a99"/>
+    <use href="#screen"/>
+    <use href="#selected" class="motion" style="--effect:desktop" opacity="0"/>
+    <use href="#alert" class="motion" style="--effect:nextAlert" opacity="0"/>
+    <text y="94">Desktop</text>
+  </g>
+  <path d="M0 0 5 31 12 23 19 35 25 31 18 19 29 17Z" fill="#fff" stroke="#07100e"
+        stroke-linejoin="round" stroke-width="2.5" opacity="0" class="motion" style="--effect:cursor"/>
+
+  <g transform="translate(450 488)">
+    <path d="M-178 0h62m12 0h62m12 0h62m12 0h62m12 0h62" style="stroke:#35413e" class="steps"/>
+    <g class="scene" opacity="0">
+      <path d="M-178 0h62" class="steps"/>
+      <text class="headline" y="55">Host B coordinates alerts</text>
+      <text class="detail" y="94">Both windows pick B because it ranks first.</text>
+    </g>
+    <g class="scene two" opacity="0">
+      <path d="M-104 0h62" class="steps"/>
+      <text class="headline" y="55">An agent on Host A asks a question</text>
+      <text class="detail" y="94">Both windows ask Host B where to show it.</text>
+    </g>
+    <g class="scene three">
+      <path d="M-30 0h62" class="steps"/>
+      <text class="headline" y="55">Only the laptop alerts</text>
+      <text class="detail" y="94">Host B picks the laptop because you used it last.</text>
+    </g>
+    <g class="scene four" opacity="0">
+      <path d="M44 0h62" class="steps"/>
+      <text class="headline" y="55">You switch to the desktop</text>
+      <text class="detail" y="94">Host B picks the desktop for A’s next question.</text>
+    </g>
+    <g class="scene five" opacity="0">
+      <path d="M118 0h62" class="steps"/>
+      <text class="headline" y="55">Host C takes over</text>
+      <text class="detail" y="94">Host B goes offline. C ranks next.</text>
+    </g>
+  </g>
+</svg>
