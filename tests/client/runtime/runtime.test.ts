@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ATTENTION_EVENT, TERMINAL_ATTENTION_EVENT } from "../../../client/runtime/attention";
 import type { AttentionApi, AttentionObserver } from "../../../client/runtime/observer";
@@ -72,10 +73,18 @@ function fixture(agentSnapshot: {
     return runtime;
   }
   let turn = 0;
-  function alert(overrides?: { timestamp?: string }) {
+  function alert(overrides?: {
+    timestamp?: string;
+    notification?: { title: string; body: string; data: { workspaceId?: string } };
+  }) {
     observer?.update({
       type: ATTENTION_EVENT,
-      payload: { agentId: "agent", reason: "permission", timestamp: overrides?.timestamp ?? String(++turn) },
+      payload: {
+        agentId: "agent",
+        reason: "permission",
+        timestamp: overrides?.timestamp ?? String(++turn),
+        ...(overrides?.notification ? { notification: overrides.notification } : {}),
+      },
     });
     return vi.advanceTimersByTimeAsync(0);
   }
@@ -213,22 +222,40 @@ it("refreshes OS system idle time and passes configured idleTimeoutMs to electio
     clientId: withIdle.clientId,
     hostId: host.hostId,
     idleTimeoutMs: 180_000,
-    eventKey: expect.stringContaining('"agent"'),
+    eventKey: expect.stringMatching(/^[0-9a-f]{64}$/),
   }));
 });
 
-it("produces identical eventKeys across windows even when per-socket agent timestamps differ", async () => {
-  const { deps: depsA, start: startA, alert: alertA } = fixture();
+it("hashes eventKeys with SHA-256 without leaking plaintext content and stays identical across per-socket timestamps", async () => {
+  const { deps: depsA, start: startA, alert: alertA, terminalAlert: terminalAlertA } = fixture();
   const { deps: depsB, start: startB, alert: alertB } = fixture();
   startA();
   startB();
 
-  await alertA({ timestamp: "2026-04-12T00:00:01.001Z" });
-  await alertB({ timestamp: "2026-04-12T00:00:01.002Z" });
+  await alertA({
+    timestamp: "2026-04-12T00:00:01.001Z",
+    notification: { title: "Secret Agent 标题 🔔", body: "top-secret-token-123", data: {} },
+  });
+  await alertB({
+    timestamp: "2026-04-12T00:00:01.002Z",
+    notification: { title: "Secret Agent 标题 🔔", body: "top-secret-token-123", data: {} },
+  });
 
-  expect(depsA.electAlert).toHaveBeenCalledOnce();
-  expect(depsB.electAlert).toHaveBeenCalledOnce();
-  expect(depsA.electAlert.mock.calls[0][0].eventKey).toBe(depsB.electAlert.mock.calls[0][0].eventKey);
+  const expectedHash = createHash("sha256")
+    .update(JSON.stringify([host.hostId, "agent", "agent", "permission", "Secret Agent 标题 🔔", "top-secret-token-123"]))
+    .digest("hex");
+  const keyA = depsA.electAlert.mock.calls[0][0].eventKey as string;
+  const keyB = depsB.electAlert.mock.calls[0][0].eventKey as string;
+  expect(keyA).toBe(expectedHash);
+  expect(keyA).toBe(keyB);
+  expect(keyA).not.toContain("Secret Agent");
+  expect(keyA).not.toContain("top-secret-token-123");
+
+  await terminalAlertA("needs_input");
+  const termKey = depsA.electAlert.mock.calls[1][0].eventKey as string;
+  expect(termKey).toMatch(/^[0-9a-f]{64}$/);
+  expect(termKey).not.toContain("/repo");
+  expect(termKey).not.toContain("build");
 });
 
 it("reports elapsed idleMs on trailing use flushes instead of fabricating fresh activity", async () => {

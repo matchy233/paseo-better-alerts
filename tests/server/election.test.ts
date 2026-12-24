@@ -151,9 +151,22 @@ describe("election", () => {
     controllers.get("winA")!.abort();
     expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "term-1" })).toBe(true);
 
-    // Re-attach winA; after TTL expires, a trailing use report carrying elapsed idleMs does not steal from a newer in-app use.
+    // Dropping the event's host while staying attached to the election daemon also releases claims for that host.
     attach("winA");
-    report("winA", false, ["h"], 0);
+    report("winA", true, ["h", "h2"], 0);
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "term-host-drop" })).toBe(true);
+    report("winA", false, ["h2"], 0);
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "term-host-drop" })).toBe(true);
+
+    // Claims stay alive across sequential 3s planning lookups before expiring at EVENT_CLAIM_TTL_MS (5000ms).
+    expect(EVENT_CLAIM_TTL_MS).toBeGreaterThanOrEqual(5000);
+    report("winA", true, ["h"], 0);
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "slow-plan" })).toBe(true);
+    clock += 3_500;
+    report("winB", true, ["h"], 0);
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "slow-plan" })).toBe(false);
+
+    // After TTL expires, a trailing use report carrying elapsed idleMs does not steal from a newer in-app use.
     clock += EVENT_CLAIM_TTL_MS;
     report("winB", true, ["h"], 0);
     clock += 2_000;

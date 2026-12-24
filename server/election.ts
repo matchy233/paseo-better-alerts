@@ -12,7 +12,8 @@ interface Entry {
 }
 
 export const DETACHED_LIMIT = 64;
-export const EVENT_CLAIM_TTL_MS = 2000;
+// Exceeds the sequential 2 x 1500 ms agent/project lookup timeouts before elect() is called.
+export const EVENT_CLAIM_TTL_MS = 5000;
 export const ACTIVE_WINDOW_MS = 15_000;
 const EVENT_CLAIM_LIMIT = 256;
 const IDLE_JITTER_MS = 1000;
@@ -88,6 +89,7 @@ function forgetOldestDetached(clients: Map<ClientId, Entry>): void {
 
 interface EventClaim {
   clientId: ClientId;
+  hostId: HostId;
   expiresAt: number;
 }
 
@@ -102,9 +104,11 @@ function pruneExpiredClaims(claims: Map<string, EventClaim>, currentNow: number)
   }
 }
 
-function clearClaimsFor(claims: Map<string, EventClaim>, clientId: ClientId): void {
+function clearClaimsFor(claims: Map<string, EventClaim>, clientId: ClientId, retainedHosts?: ReadonlySet<HostId>): void {
   for (const [key, claim] of claims) {
-    if (claim.clientId === clientId) claims.delete(key);
+    if (claim.clientId === clientId && (!retainedHosts || !retainedHosts.has(claim.hostId))) {
+      claims.delete(key);
+    }
   }
 }
 
@@ -143,6 +147,7 @@ export function createElection(now: () => number = Date.now): Election {
       const entry = clients.get(clientId);
       if (!entry?.attachments) return;
       entry.hostIds = new Set(hostIds);
+      clearClaimsFor(claimedEvents, clientId, entry.hostIds);
       const currentNow = now();
       if (used) {
         const nextActiveAt = currentNow - (idleMs ?? 0);
@@ -165,19 +170,6 @@ export function createElection(now: () => number = Date.now): Election {
     },
     elect({ clientId, hostId, eventKey, idleTimeoutMs = 0 }) {
       const currentNow = now();
-      if (eventKey) {
-        pruneExpiredClaims(claimedEvents, currentNow);
-        const existing = claimedEvents.get(eventKey);
-        if (existing) {
-          const owner = clients.get(existing.clientId);
-          if (owner && owner.attachments > 0 && isWithinIdleTimeout(owner, currentNow, idleTimeoutMs)) {
-            if (existing.clientId !== clientId) return false;
-            existing.expiresAt = currentNow + EVENT_CLAIM_TTL_MS;
-            return true;
-          }
-          claimedEvents.delete(eventKey);
-        }
-      }
       let hasListeningClient = false;
       for (const entry of clients.values()) {
         if (entry.attachments > 0 && entry.hostIds.has(hostId)) {
@@ -185,16 +177,34 @@ export function createElection(now: () => number = Date.now): Election {
           break;
         }
       }
+      if (eventKey) {
+        pruneExpiredClaims(claimedEvents, currentNow);
+        const existing = claimedEvents.get(eventKey);
+        if (existing) {
+          const owner = clients.get(existing.clientId);
+          if (
+            owner &&
+            owner.attachments > 0 &&
+            (!hasListeningClient || owner.hostIds.has(hostId)) &&
+            isWithinIdleTimeout(owner, currentNow, idleTimeoutMs)
+          ) {
+            if (existing.clientId !== clientId) return false;
+            existing.expiresAt = currentNow + EVENT_CLAIM_TTL_MS;
+            return true;
+          }
+          claimedEvents.delete(eventKey);
+        }
+      }
       if (!hasListeningClient) {
         if (eventKey && clients.get(clientId)?.attachments) {
-          claimedEvents.set(eventKey, { clientId, expiresAt: currentNow + EVENT_CLAIM_TTL_MS });
+          claimedEvents.set(eventKey, { clientId, hostId, expiresAt: currentNow + EVENT_CLAIM_TTL_MS });
         }
         return true;
       }
       const winner = pickWinner(clients, hostId, currentNow, idleTimeoutMs);
       if (!winner) return false;
       if (winner[0] !== clientId) return false;
-      if (eventKey) claimedEvents.set(eventKey, { clientId, expiresAt: currentNow + EVENT_CLAIM_TTL_MS });
+      if (eventKey) claimedEvents.set(eventKey, { clientId, hostId, expiresAt: currentNow + EVENT_CLAIM_TTL_MS });
       return true;
     },
   };
