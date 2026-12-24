@@ -217,4 +217,29 @@ describe("election", () => {
     expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "term-same" })).toBe(true);
     expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "term-same" })).toBe(false);
   });
+
+  it("alerts at most once per occurrence for overlapping identical events (A1, A2, B1, B2) across a focus switch", () => {
+    let clock = 1_000_000;
+    const { election, attach, report } = setup(() => clock);
+    attach("winA");
+    attach("winB");
+
+    report("winA", true, ["h"], 0);
+    report("winB", false, ["h"], 60_000);
+
+    // Event 1: A1 wins and alerts.
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "dup-key" })).toBe(true);
+
+    // Focus switches from A to B before B1 arrives for Event 1.
+    clock += 1_000;
+    report("winB", true, ["h"], 0);
+
+    // Event 2 arrives at A before Event 1 reaches B: A2 creates claim #2 for B without clobbering claim #1.
+    clock += 500;
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "dup-key" })).toBe(false);
+
+    // B1 consumes claim #1 (deduplicated against A1), then B2 consumes claim #2 (alerts for Event 2).
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "dup-key" })).toBe(false);
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "dup-key" })).toBe(true);
+  });
 });
