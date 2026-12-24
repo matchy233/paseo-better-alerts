@@ -292,7 +292,7 @@ export async function toggleMuted(store: SettingsStore, now: () => number = Date
   const base = effectiveSettings(stored);
   if (!stored || !base) return null;
   const muted = !base.muted;
-  const next = stampSettings({ ...base, updatedAt: updatedAtOf(base) }, { muted }, now(), { preserveLegacy: true });
+  const next = stampSettings({ ...base, updatedAt: updatedAtOf(base) }, { muted }, now());
   const saved = await writeCompatible(store, stored, next);
   return saved ? muted : null;
 }

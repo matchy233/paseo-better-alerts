@@ -131,16 +131,49 @@ export const AlertSettingsSchema = z.preprocess(migrateLegacySettings, RawAlertS
 export type AlertSettings = z.infer<typeof AlertSettingsSchema>;
 export type AlertSettingsPatch = Partial<Omit<AlertSettings, "updatedAt" | "legacyMigrated">>;
 
+function changedSplitRules(
+  previous: Record<string, AlertRule>,
+  next: Record<string, AlertRule>,
+): boolean {
+  const ids = new Set([...Object.keys(previous), ...Object.keys(next)]);
+  for (const id of ids) {
+    const prevSounds = previous[id]?.soundPaths;
+    const nextSounds = next[id]?.soundPaths;
+    if (prevSounds?.question !== nextSounds?.question || prevSounds?.planReady !== nextSounds?.planReady) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function touchesCurrentOnlyFields(base: AlertSettings, patch: AlertSettingsPatch): boolean {
+  if (patch.backgroundSurface !== undefined || patch.idleTimeoutMinutes !== undefined) return true;
+  if (patch.floatingCorner === "system") return true;
+  if (patch.events) {
+    if (
+      patch.events.question.enabled !== base.events.question.enabled ||
+      patch.events.question.soundPath !== base.events.question.soundPath ||
+      patch.events.planReady.enabled !== base.events.planReady.enabled ||
+      patch.events.planReady.soundPath !== base.events.planReady.soundPath
+    ) {
+      return true;
+    }
+  }
+  if (patch.providerRules && changedSplitRules(base.providerRules, patch.providerRules)) return true;
+  if (patch.projectRules && changedSplitRules(base.projectRules, patch.projectRules)) return true;
+  return false;
+}
+
 export function stampSettings(
   base: AlertSettings,
   patch: AlertSettingsPatch,
   now = Date.now(),
-  options?: { preserveLegacy?: boolean },
 ): AlertSettings {
   const { legacyMigrated, ...rest } = base;
+  const keepLegacy = Boolean(legacyMigrated) && !touchesCurrentOnlyFields(base, patch);
   return {
     ...rest,
-    ...(options?.preserveLegacy && legacyMigrated ? { legacyMigrated } : {}),
+    ...(keepLegacy ? { legacyMigrated: true as const } : {}),
     ...patch,
     updatedAt: Math.max(Math.floor(now), base.updatedAt + 1),
   };

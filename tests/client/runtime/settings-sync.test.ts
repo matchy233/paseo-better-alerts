@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { AlertSettingsSchema, type AlertSettings } from "../../../shared/settings";
+import { AlertSettingsSchema, stampSettings, type AlertSettings } from "../../../shared/settings";
 import {
   createLegacyCompatStore, createRpcSettingsStore, effectiveSettings, MISSING_REVISION, parseStoredSettings,
   reconcileSettings, toggleMuted, type SettingsStore, type StoredSettings,
@@ -472,7 +472,10 @@ describe("reconcileSettings", () => {
       },
     });
 
-    // Offline mute toggle before reconnecting must still preserve legacyMigrated identity.
+    // Offline mute toggle via either Command Center or General Settings (stampSettings) preserves legacyMigrated identity.
+    const fromGeneralMute = stampSettings(AlertSettingsSchema.parse(onDiskLegacyFile), { muted: false }, 2200);
+    expect(fromGeneralMute.legacyMigrated).toBe(true);
+    expect(stampSettings(fromGeneralMute, { idleTimeoutMinutes: 5 }, 2300).legacyMigrated).toBeUndefined();
     expect(await toggleMuted(inPlaceUpgraded, () => 2500)).toBe(false);
     expect((await inPlaceUpgraded.read())?.legacy).toBe(true);
 
