@@ -187,4 +187,34 @@ describe("election", () => {
     expect(election.elect({ clientId: clientId("desktop"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(true);
     expect(election.elect({ clientId: clientId("laptop"), hostId: hostId("h"), idleTimeoutMs: 180_000 })).toBe(false);
   });
+
+  it("re-elects on repeated identical alerts within the claim TTL so switching computers takes effect immediately", () => {
+    let clock = 1_000_000;
+    const { election, attach, report } = setup(() => clock);
+    attach("winA");
+    attach("winB");
+
+    report("winA", true, ["h"], 0);
+    report("winB", false, ["h"], 60_000);
+
+    // Occurrence 1: winA wins, winB is deduplicated.
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "term-same" })).toBe(true);
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "term-same" })).toBe(false);
+
+    // User switches to winB before the 5s TTL expires.
+    clock += 2_000;
+    report("winB", true, ["h"], 0);
+
+    // Occurrence 2 (winA calls first): winA was already seen for Occurrence 1, so election reranks and hands off to winB.
+    clock += 2_000;
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "term-same" })).toBe(false);
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "term-same" })).toBe(true);
+
+    // User switches back to winA and Occurrence 3 arrives with winA calling first.
+    clock += 2_000;
+    report("winA", true, ["h"], 0);
+    clock += 1_000;
+    expect(election.elect({ clientId: clientId("winA"), hostId: hostId("h"), eventKey: "term-same" })).toBe(true);
+    expect(election.elect({ clientId: clientId("winB"), hostId: hostId("h"), eventKey: "term-same" })).toBe(false);
+  });
 });

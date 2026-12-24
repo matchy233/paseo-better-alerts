@@ -91,6 +91,7 @@ interface EventClaim {
   clientId: ClientId;
   hostId: HostId;
   expiresAt: number;
+  seen: Set<ClientId>;
 }
 
 function pruneExpiredClaims(claims: Map<string, EventClaim>, currentNow: number): void {
@@ -182,30 +183,42 @@ export function createElection(now: () => number = Date.now): Election {
         const existing = claimedEvents.get(eventKey);
         if (existing) {
           const owner = clients.get(existing.clientId);
+          // A repeat call from a client already seen for this claim proves a new occurrence, so re-elect instead of renewing.
           if (
+            !existing.seen.has(clientId) &&
             owner &&
             owner.attachments > 0 &&
             (!hasListeningClient || owner.hostIds.has(hostId)) &&
             isWithinIdleTimeout(owner, currentNow, idleTimeoutMs)
           ) {
-            if (existing.clientId !== clientId) return false;
-            existing.expiresAt = currentNow + EVENT_CLAIM_TTL_MS;
-            return true;
+            existing.seen.add(clientId);
+            return existing.clientId === clientId;
           }
           claimedEvents.delete(eventKey);
         }
       }
       if (!hasListeningClient) {
         if (eventKey && clients.get(clientId)?.attachments) {
-          claimedEvents.set(eventKey, { clientId, hostId, expiresAt: currentNow + EVENT_CLAIM_TTL_MS });
+          claimedEvents.set(eventKey, {
+            clientId,
+            hostId,
+            expiresAt: currentNow + EVENT_CLAIM_TTL_MS,
+            seen: new Set([clientId]),
+          });
         }
         return true;
       }
       const winner = pickWinner(clients, hostId, currentNow, idleTimeoutMs);
       if (!winner) return false;
-      if (winner[0] !== clientId) return false;
-      if (eventKey) claimedEvents.set(eventKey, { clientId, hostId, expiresAt: currentNow + EVENT_CLAIM_TTL_MS });
-      return true;
+      if (eventKey) {
+        claimedEvents.set(eventKey, {
+          clientId: winner[0],
+          hostId,
+          expiresAt: currentNow + EVENT_CLAIM_TTL_MS,
+          seen: new Set([clientId]),
+        });
+      }
+      return winner[0] === clientId;
     },
   };
 }
