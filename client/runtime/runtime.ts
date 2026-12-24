@@ -241,9 +241,6 @@ class Runtime {
     const needsProject =
       Object.keys(settings.projectRules).length > 0 || settings.soundSource === "notification-sounds";
     if (!needsProject) return { projectId: null, projectLookupFailed: false };
-    if (signal.source === "agent" && agent === null) {
-      return { projectId: null, projectLookupFailed: true };
-    }
     if (workspaceId !== null) {
       const lookup = await this.observer.projectId(host.hostId, workspaceId);
       return lookup.ok

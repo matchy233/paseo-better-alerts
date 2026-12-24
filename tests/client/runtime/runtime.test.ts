@@ -536,7 +536,7 @@ it("resolves workspace-less agents by cwd and flags lookup failures so Notificat
     projectLookupFailed: true,
   });
 
-  // 5. Missing agent snapshot (failed agentInfo) also sets projectLookupFailed: true.
+  // 5. Missing agent snapshot (failed agentInfo) without workspaceId sets projectLookupFailed: true.
   const missingAgent = fixture(null);
   const resolveMissingAgent = vi.fn<NonNullable<AlertsRuntimeDeps["resolveNotificationSound"]>>().mockResolvedValue({ status: "silent" });
   const missingAgentDeps = { ...missingAgent.deps, resolveNotificationSound: resolveMissingAgent };
@@ -552,4 +552,18 @@ it("resolves workspace-less agents by cwd and flags lookup failures so Notificat
     projectId: null,
     projectLookupFailed: true,
   });
+
+  // 6. Failed agentInfo still resolves projectId from event.workspaceId so Better alerts' own "off" project rule suppresses both sound and visual.
+  const failedAgentWithWs = fixture(null);
+  failedAgentWithWs.deps.readSettings.mockResolvedValue(
+    AlertSettingsSchema.parse({
+      soundSource: "better-alerts",
+      projectRules: { p1: { name: "Repo", mode: "off", soundPaths: {} } },
+    }),
+  );
+  failedAgentWithWs.start();
+  await failedAgentWithWs.alert({ notification: { title: "Agent", body: "Allow?", data: { workspaceId: "w1" } } });
+  expect(failedAgentWithWs.deps.playAudio).not.toHaveBeenCalled();
+  expect(failedAgentWithWs.deps.showToast).not.toHaveBeenCalled();
+  expect(failedAgentWithWs.deps.showFloating).not.toHaveBeenCalled();
 });
