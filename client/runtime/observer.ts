@@ -42,7 +42,7 @@ export interface AttentionApi {
     };
   };
   workspaces: {
-    ref(workspaceId: WorkspaceId): { refresh(): Promise<{ projectId: string } | null> };
+    ref(workspaceId: WorkspaceId): { refresh(): Promise<{ projectId: string | null } | null> };
   };
   projects?: {
     list(): Promise<{ projects: readonly { projectId: string; projectRootPath: string }[] }>;
@@ -232,9 +232,10 @@ class Observer {
   }
 
   async projectId(hostId: HostId, workspaceId: WorkspaceId): Promise<ProjectLookup> {
-    const result = await this.lookup(hostId, async (api) => (await api.workspaces.ref(workspaceId).refresh())?.projectId ?? null);
+    const result = await this.lookup(hostId, async (api) => api.workspaces.ref(workspaceId).refresh());
     if (!result.ok || result.value === null) return { ok: false };
-    const parsed = ProjectIdSchema.safeParse(result.value);
+    if (result.value.projectId === null) return { ok: true, projectId: null };
+    const parsed = ProjectIdSchema.safeParse(result.value.projectId);
     return parsed.success ? { ok: true, projectId: parsed.data } : { ok: false };
   }
 

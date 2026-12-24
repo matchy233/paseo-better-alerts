@@ -566,4 +566,25 @@ it("resolves workspace-less agents by cwd and flags lookup failures so Notificat
   expect(failedAgentWithWs.deps.playAudio).not.toHaveBeenCalled();
   expect(failedAgentWithWs.deps.showToast).not.toHaveBeenCalled();
   expect(failedAgentWithWs.deps.showFloating).not.toHaveBeenCalled();
+
+  // 7. A valid workspace with projectId: null (standalone directory workspace in Paseo 0.22+) resolves without flagging a lookup failure.
+  const projectlessWs = fixture(
+    { title: "Agent", provider: "claude", cwd: "/srv/scratch", workspaceId: "w-dir" },
+    { workspaces: { ref: () => ({ refresh: async () => ({ projectId: null }) }) } },
+  );
+  const resolveProjectless = vi
+    .fn<NonNullable<AlertsRuntimeDeps["resolveNotificationSound"]>>()
+    .mockResolvedValue({ status: "play", base64: "T0dH", mimeType: "audio/ogg" });
+  const projectlessDeps = { ...projectlessWs.deps, resolveNotificationSound: resolveProjectless };
+  projectlessDeps.readSettings.mockResolvedValue(AlertSettingsSchema.parse({ soundSource: "notification-sounds" }));
+  const projectlessRuntime = createAlertsRuntime(projectlessDeps);
+  runtimes.push(projectlessRuntime);
+  projectlessRuntime.setHosts([host]);
+
+  await projectlessWs.alert();
+  expect(resolveProjectless).toHaveBeenCalledWith({
+    kind: "needsInput",
+    provider: "claude",
+    projectId: null,
+  });
 });
