@@ -472,12 +472,22 @@ describe("reconcileSettings", () => {
       },
     });
 
-    // Offline mute toggle via either Command Center or General Settings (stampSettings) preserves legacyMigrated identity.
+    // Offline mute toggle via either Command Center or General Settings preserves all migrated fields;
+    // explicitly changing corner clears only "corner" so the chosen corner wins while other fields still merge.
     const fromGeneralMute = stampSettings(AlertSettingsSchema.parse(onDiskLegacyFile), { muted: false }, 2200);
-    expect(fromGeneralMute.legacyMigrated).toBe(true);
-    expect(stampSettings(fromGeneralMute, { idleTimeoutMinutes: 5 }, 2300).legacyMigrated).toBeUndefined();
+    expect(fromGeneralMute.legacyFields).toEqual(["surface", "corner", "idle", "question", "planReady"]);
+    const withExplicitCorner = stampSettings(fromGeneralMute, { floatingCorner: "top-right" }, 2300);
+    expect(withExplicitCorner.legacyFields).toEqual(["surface", "idle", "question", "planReady"]);
     expect(await toggleMuted(inPlaceUpgraded, () => 2500)).toBe(false);
     expect((await inPlaceUpgraded.read())?.legacy).toBe(true);
+    // Explicitly save top-right on the in-place upgraded host while offline.
+    const beforeCorner = await inPlaceUpgraded.read();
+    expect(
+      await inPlaceUpgraded.write(
+        beforeCorner!.revision,
+        stampSettings(beforeCorner!.values!, { floatingCorner: "top-right" }, 2600),
+      ),
+    ).toBe(true);
 
     const existingUpgraded = memoryStore({
       revision: "r-existing",
@@ -495,24 +505,24 @@ describe("reconcileSettings", () => {
       }),
     });
 
-    // Reconciling merges the in-place upgraded host's newer muted state onto existingUpgraded's split/surface/idle fields.
+    // Reconciling keeps the explicit top-right corner and muted state while preserving existingUpgraded's surface, idle, and split events.
     expect(await reconcileSettings([inPlaceUpgraded, existingUpgraded.store])).toBe(true);
     for (const values of [AlertSettingsSchema.parse(onDiskLegacyFile), existingUpgraded.snapshot().values]) {
       expect(values).toMatchObject({
         muted: false,
-        updatedAt: 2500,
+        updatedAt: 2600,
         backgroundSurface: "system",
-        floatingCorner: "system",
+        floatingCorner: "top-right",
         idleTimeoutMinutes: 10,
         events: expect.objectContaining({
           question: { enabled: false, soundPath: "q.wav" },
           planReady: { enabled: false, soundPath: "p.wav" },
         }),
       });
-      expect(values?.legacyMigrated).toBeUndefined();
+      expect(values?.legacyFields).toBeUndefined();
     }
 
-    // Converges with zero further writes once legacyMigrated has been cleared.
+    // Converges with zero further writes once legacyFields has been cleared.
     expect(await reconcileSettings([inPlaceUpgraded, existingUpgraded.store])).toBe(false);
   });
 });

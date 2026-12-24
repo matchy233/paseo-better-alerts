@@ -192,7 +192,7 @@ export function parseStoredSettings(result: { status: string; revision: string; 
   const parsed = AlertSettingsSchema.safeParse(raw);
   if (!parsed.success) return { revision: result.revision, values: null };
   const wireLegacy = isWireLegacySettings(raw);
-  const legacy = wireLegacy || isLegacySettings(raw) || Boolean(parsed.data.legacyMigrated);
+  const legacy = wireLegacy || isLegacySettings(raw) || Boolean(parsed.data.legacyFields?.length);
   return {
     revision: result.revision,
     values: parsed.data,

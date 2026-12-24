@@ -53,6 +53,10 @@ export const AlertRuleSchema = z.object({
 });
 export type AlertRule = z.infer<typeof AlertRuleSchema>;
 
+const MIGRATED_FIELDS = ["surface", "corner", "idle", "question", "planReady"] as const;
+export type MigratedField = (typeof MIGRATED_FIELDS)[number];
+const MigratedFieldSchema = z.enum(MIGRATED_FIELDS);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -65,10 +69,11 @@ export function isWireLegacySettings(raw: unknown): boolean {
   return !("question" in raw.events) || !("planReady" in raw.events);
 }
 
-/** True for both raw 0.3.2 payloads and in-place migrated 0.3.2 files whose new-only fields are still defaults. */
+/** True for both raw 0.3.2 payloads and in-place migrated 0.3.2 files that still carry unedited migrated defaults. */
 export function isLegacySettings(raw: unknown): boolean {
   if (!isRecord(raw)) return false;
-  return raw.legacyMigrated === true || isWireLegacySettings(raw);
+  if (Array.isArray(raw.legacyFields) && raw.legacyFields.length > 0) return true;
+  return isWireLegacySettings(raw);
 }
 
 function migrateLegacySettings(input: unknown): unknown {
@@ -93,8 +98,8 @@ function migrateLegacySettings(input: unknown): unknown {
       },
     };
   }
-  if (migratedFloating || migratedEvents) {
-    next = { ...next, legacyMigrated: true };
+  if ((migratedFloating || migratedEvents) && next.legacyFields === undefined) {
+    next = { ...next, legacyFields: [...MIGRATED_FIELDS] };
   }
   return next;
 }
@@ -113,7 +118,7 @@ const RawAlertSettingsSchema = z.object({
   providerRules: z.record(z.string(), AlertRuleSchema).default({}),
   projectRules: z.record(z.string(), AlertRuleSchema).default({}),
   updatedAt: z.number().int().nonnegative().default(0),
-  legacyMigrated: z.literal(true).optional(),
+  legacyFields: z.array(MigratedFieldSchema).optional(),
   events: z
     .object({
       needsInput: eventSettings(true),
@@ -129,39 +134,44 @@ const RawAlertSettingsSchema = z.object({
 
 export const AlertSettingsSchema = z.preprocess(migrateLegacySettings, RawAlertSettingsSchema);
 export type AlertSettings = z.infer<typeof AlertSettingsSchema>;
-export type AlertSettingsPatch = Partial<Omit<AlertSettings, "updatedAt" | "legacyMigrated">>;
+export type AlertSettingsPatch = Partial<Omit<AlertSettings, "updatedAt" | "legacyFields">>;
 
-function changedSplitRules(
+function changedRuleKind(
   previous: Record<string, AlertRule>,
   next: Record<string, AlertRule>,
+  kind: "question" | "planReady",
 ): boolean {
   const ids = new Set([...Object.keys(previous), ...Object.keys(next)]);
   for (const id of ids) {
-    const prevSounds = previous[id]?.soundPaths;
-    const nextSounds = next[id]?.soundPaths;
-    if (prevSounds?.question !== nextSounds?.question || prevSounds?.planReady !== nextSounds?.planReady) {
-      return true;
-    }
+    if (previous[id]?.soundPaths[kind] !== next[id]?.soundPaths[kind]) return true;
   }
   return false;
 }
 
-function touchesCurrentOnlyFields(base: AlertSettings, patch: AlertSettingsPatch): boolean {
-  if (patch.backgroundSurface !== undefined || patch.idleTimeoutMinutes !== undefined) return true;
-  if (patch.floatingCorner === "system") return true;
-  if (patch.events) {
-    if (
-      patch.events.question.enabled !== base.events.question.enabled ||
-      patch.events.question.soundPath !== base.events.question.soundPath ||
-      patch.events.planReady.enabled !== base.events.planReady.enabled ||
-      patch.events.planReady.soundPath !== base.events.planReady.soundPath
-    ) {
-      return true;
-    }
+function editedMigratedFields(base: AlertSettings, patch: AlertSettingsPatch): Set<MigratedField> {
+  const edited = new Set<MigratedField>();
+  if (patch.backgroundSurface !== undefined) edited.add("surface");
+  if (patch.floatingCorner !== undefined) edited.add("corner");
+  if (patch.idleTimeoutMinutes !== undefined) edited.add("idle");
+  if (
+    (patch.events &&
+      (patch.events.question.enabled !== base.events.question.enabled ||
+        patch.events.question.soundPath !== base.events.question.soundPath)) ||
+    (patch.providerRules && changedRuleKind(base.providerRules, patch.providerRules, "question")) ||
+    (patch.projectRules && changedRuleKind(base.projectRules, patch.projectRules, "question"))
+  ) {
+    edited.add("question");
   }
-  if (patch.providerRules && changedSplitRules(base.providerRules, patch.providerRules)) return true;
-  if (patch.projectRules && changedSplitRules(base.projectRules, patch.projectRules)) return true;
-  return false;
+  if (
+    (patch.events &&
+      (patch.events.planReady.enabled !== base.events.planReady.enabled ||
+        patch.events.planReady.soundPath !== base.events.planReady.soundPath)) ||
+    (patch.providerRules && changedRuleKind(base.providerRules, patch.providerRules, "planReady")) ||
+    (patch.projectRules && changedRuleKind(base.projectRules, patch.projectRules, "planReady"))
+  ) {
+    edited.add("planReady");
+  }
+  return edited;
 }
 
 export function stampSettings(
@@ -169,11 +179,12 @@ export function stampSettings(
   patch: AlertSettingsPatch,
   now = Date.now(),
 ): AlertSettings {
-  const { legacyMigrated, ...rest } = base;
-  const keepLegacy = Boolean(legacyMigrated) && !touchesCurrentOnlyFields(base, patch);
+  const { legacyFields, ...rest } = base;
+  const edited = legacyFields?.length ? editedMigratedFields(base, patch) : null;
+  const remaining = legacyFields?.filter((field) => !edited?.has(field));
   return {
     ...rest,
-    ...(keepLegacy ? { legacyMigrated: true as const } : {}),
+    ...(remaining && remaining.length > 0 ? { legacyFields: remaining } : {}),
     ...patch,
     updatedAt: Math.max(Math.floor(now), base.updatedAt + 1),
   };
@@ -204,14 +215,16 @@ function stripLegacyRules(rules: Record<string, AlertRule>): Record<string, Aler
 function mergeLegacyRules(
   current: Record<string, AlertRule>,
   incoming: Record<string, AlertRule>,
+  preservedKinds: ReadonlySet<string>,
 ): Record<string, AlertRule> {
+  if (preservedKinds.size === 0) return incoming;
   return Object.fromEntries(
     Object.entries(incoming).map(([id, rule]) => {
       const existing = current[id]?.soundPaths;
       const preserved = existing
-        ? Object.fromEntries(Object.entries(existing).filter(([kind]) => !LEGACY_ALERT_KINDS.has(kind)))
+        ? Object.fromEntries(Object.entries(existing).filter(([kind]) => preservedKinds.has(kind)))
         : {};
-      return [id, { ...rule, soundPaths: { ...preserved, ...rule.soundPaths } }];
+      return [id, { ...rule, soundPaths: { ...rule.soundPaths, ...preserved } }];
     }),
   );
 }
@@ -229,7 +242,7 @@ export function toLegacySnapshotValues(
   const {
     backgroundSurface,
     idleTimeoutMinutes: _idle,
-    legacyMigrated: _legacy,
+    legacyFields: _legacy,
     floatingCorner,
     providerRules,
     projectRules,
@@ -252,7 +265,7 @@ export function toLegacyWireSettings(
   values: AlertSettings,
   fallbackCorner: ResolvedCorner = "bottom-right",
 ): AlertSettings & { floatingEnabled: boolean } {
-  const { legacyMigrated: _legacy, ...rest } = values;
+  const { legacyFields: _legacy, ...rest } = values;
   return {
     ...rest,
     floatingEnabled: values.backgroundSurface === "floating",
@@ -262,23 +275,32 @@ export function toLegacyWireSettings(
   };
 }
 
-/** Merges a newer legacy settings object onto current settings without wiping split events or idle/surface options. */
+/** Merges a newer legacy settings object onto current settings without wiping unedited split events or idle/surface/corner options. */
 export function mergeLegacySettings(current: AlertSettings, incomingLegacy: unknown): AlertSettings | null {
   const parsed = AlertSettingsSchema.safeParse(incomingLegacy);
   if (!parsed.success) return null;
-  const { legacyMigrated: _legacy, ...migrated } = parsed.data;
+  const { legacyFields, ...migrated } = parsed.data;
+  const inherit = new Set<MigratedField>(
+    legacyFields ?? (isWireLegacySettings(incomingLegacy) ? MIGRATED_FIELDS : []),
+  );
+  const preservedRuleKinds = new Set<string>([
+    ...(inherit.has("question") ? ["question"] : []),
+    ...(inherit.has("planReady") ? ["planReady"] : []),
+  ]);
   const sameFloating = (current.backgroundSurface === "floating") === (migrated.backgroundSurface === "floating");
   return {
     ...migrated,
-    backgroundSurface: sameFloating ? current.backgroundSurface : migrated.backgroundSurface,
-    floatingCorner: current.floatingCorner === "system" ? "system" : migrated.floatingCorner,
-    idleTimeoutMinutes: current.idleTimeoutMinutes,
-    providerRules: mergeLegacyRules(current.providerRules, migrated.providerRules),
-    projectRules: mergeLegacyRules(current.projectRules, migrated.projectRules),
+    backgroundSurface:
+      inherit.has("surface") && sameFloating ? current.backgroundSurface : migrated.backgroundSurface,
+    floatingCorner:
+      inherit.has("corner") && current.floatingCorner === "system" ? "system" : migrated.floatingCorner,
+    idleTimeoutMinutes: inherit.has("idle") ? current.idleTimeoutMinutes : migrated.idleTimeoutMinutes,
+    providerRules: mergeLegacyRules(current.providerRules, migrated.providerRules, preservedRuleKinds),
+    projectRules: mergeLegacyRules(current.projectRules, migrated.projectRules, preservedRuleKinds),
     events: {
       ...migrated.events,
-      question: current.events.question,
-      planReady: current.events.planReady,
+      ...(inherit.has("question") ? { question: current.events.question } : {}),
+      ...(inherit.has("planReady") ? { planReady: current.events.planReady } : {}),
     },
   };
 }
