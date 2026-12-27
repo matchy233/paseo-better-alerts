@@ -19,7 +19,8 @@ When more than one connected host runs Better alerts, every window automatically
 - **Paseo version:** use Paseo 0.18.0 or later on every connected host.
 - **Floating cards:** enable Better alerts on the local daemon of each Windows or macOS computer where you use Paseo Desktop, keeping all copies on the same version. Windows on machines without a local Better alerts daemon fall back to in-app cards.
 - **Sidebar row:** keep **Alerts** enabled in **Settings > Sidebar**. You can collapse the sidebar afterward.
-- **Avoid double alerts:** on each computer, open Paseo's **Settings > Notifications** and turn off **Agent needs permission** (which also covers questions and plan reviews), **Agent errored**, **Agent finished**, **Terminal needs input**, and **Terminal finished**, or switch off **Enable notifications**. Paseo saves these switches per device, so leave them enabled in the iOS and Android apps.
+- **GPUI** lets you edit shared settings from **Alerts** in the sidebar. Keep Paseo's own notifications on in GPUI. Better alerts delivers sounds and cards in Paseo Desktop (Electron) and browsers.
+- **Avoid double alerts** in Electron or a browser by opening Paseo's **Settings > Notifications** and turning off **Agent needs permission** (which also covers questions and plan reviews), **Agent errored**, **Agent finished**, **Terminal needs input**, and **Terminal finished**, or switching off **Enable notifications**. Leave notifications enabled in the iOS and Android apps.
 
 ## Events and display
 

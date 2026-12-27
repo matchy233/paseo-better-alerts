@@ -73,7 +73,9 @@ paseo plugin install npm:paseo-better-alerts
 paseo plugin install git:matchy233/paseo-better-alerts
 ```
 
-To check the installation, open **Alerts** in the sidebar. On **General**, click **Test** next to **Test in-app alert**. A card titled **Test alert** should appear.
+In GPUI, open **Alerts** in the sidebar to edit shared settings. Keep Paseo's own notifications on in GPUI. Better alerts delivers sounds and cards in Paseo Desktop (Electron) and browsers.
+
+To check delivery in Electron or a browser, open **Alerts** in the sidebar. On **General**, click **Test** next to **Test in-app alert**. A card titled **Test alert** should appear.
 
 <details>
 <summary>Update or remove Better alerts</summary>
@@ -96,7 +98,7 @@ paseo plugin remove paseo-better-alerts
 
 ## Avoid double alerts
 
-On each computer, open **Settings > Notifications** in Paseo. Disable the events you want Better alerts to handle. Paseo groups questions and plan reviews under **Agent needs permission**. To turn off all built-in notifications, switch off **Enable notifications**.
+In Electron or a browser, open **Settings > Notifications** in Paseo. Disable the events you want Better alerts to handle. Paseo groups questions and plan reviews under **Agent needs permission**. To turn off all built-in notifications, switch off **Enable notifications**.
 
 Leave notifications on in the iOS and Android apps. Paseo handles phone notifications separately. **Pause when idle** affects only desktop and browser alerts.
 
