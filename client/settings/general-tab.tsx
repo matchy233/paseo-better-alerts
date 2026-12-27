@@ -14,6 +14,7 @@ import {
   AUTO_DISMISS_SECONDS_OPTIONS, IDLE_TIMEOUT_MINUTES_OPTIONS, MAX_STACKED_CARDS_OPTIONS, type AlertMode,
   type BackgroundSurface, type FloatingCorner, type SoundSource,
 } from "../../shared/settings";
+import { isWeb } from "../web";
 import { TestCard } from "./events-tab";
 import type { TabProps } from "./screen";
 import { useNotificationSoundsInfo } from "./system-sounds";
@@ -194,7 +195,11 @@ export function GeneralTab(props: TabProps) {
         <SettingsCard>
           <SettingsRow
             label="Paseo notifications"
-            hint={PASEO_NOTIFICATIONS_TIP}
+            hint={
+              isWeb()
+                ? PASEO_NOTIFICATIONS_TIP
+                : "Keep Paseo notifications on in GPUI. You can edit shared settings here. To test or receive alerts, use Paseo Desktop (Electron) or a browser."
+            }
           />
           <SettingsRow
             label="Keep the Alerts row visible"

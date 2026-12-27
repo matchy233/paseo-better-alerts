@@ -1,6 +1,7 @@
 import type { ToastApi } from "@getpaseo/plugin/client/ui";
 import type { AlertThemeColors } from "../shared/alerts";
 import type { HostSummary } from "./runtime/observer";
+import { isWeb } from "./web";
 
 type HostsListener = (hosts: readonly HostSummary[]) => void;
 
@@ -26,6 +27,8 @@ function createMountedWindow(): MountedWindow {
     toast: null,
     hosts: () => latestHosts,
     publishHosts(next) {
+      // Advertising hosts would let GPUI win alerts it cannot display or play.
+      if (!isWeb()) return;
       latestHosts = next;
       for (const listener of [...listeners]) {
         try {

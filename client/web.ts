@@ -68,7 +68,7 @@ declare const window: DomEventTarget & {
   focus?(): void;
 };
 
-const isWeb = () => Platform.OS === "web";
+export const isWeb = () => Platform.OS === "web";
 
 function computedUiFont(root: DomElement | undefined): string {
   return root ? (window.getComputedStyle?.(root).getPropertyValue?.("--paseo-ui-font") ?? "").trim() : "";
@@ -224,6 +224,7 @@ export function isWindowFocused(): boolean {
 const USE_EVENTS = ["focus", "pointerdown", "keydown"];
 
 export function onWindowUse(listener: () => void): () => void {
+  if (!isWeb()) return () => {};
   const notify = () => {
     if (isWindowFocused()) listener();
   };
