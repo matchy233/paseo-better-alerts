@@ -1,6 +1,6 @@
 {
   "name": "paseo-better-alerts",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Custom per-event alert sounds, floating desktop cards, silent system notifications, and in-app toasts across all connected Paseo hosts.",
   "license": "MIT",
   "repository": {
